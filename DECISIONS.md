@@ -219,6 +219,16 @@ For `first_available` and `shortest_queue`, if no output has room, the part take
 - **Example:** `examples/two-cells.yaml` (with a layout): `shortest_queue` into two mills, a `first_come` merge at inspection, 10% rework to mill A with `priority` over new parts. With `first_available` instead, mean time in system was 24.6 min instead of 9.1 min. The rule matters, and now it's one visible line in the model.
 - **Viewer auto layout:** objects without a layout file go in columns by distance from the sources. Backward conveyors and self-loops are drawn around the top, each in its own lane.
 
+## Empirical and discrete distributions, and `fit` (2026-11-27, issue #96)
+
+- `empirical(v1, v2, ...)`: continuous, piecewise linear between the sorted observations, each of the n − 1 gaps equally likely (Law's empirical distribution). One draw per sample, so common random numbers keep working. Bounded by the observations: it can't draw outside them, which is the usual criticism; a fitted distribution is the answer when the tails matter.
+- `discrete(v: p, ...)`: values with percentages (must sum to 100%), plain weights, or bare values (equally likely, so observed values replay as they are). Also for counts (`group`, `splits_into`): `Count::Discrete`. One draw per sample.
+- `Distribution` and `Count` are no longer `Copy` (the tables are `Arc<[f64]>`); the engine's `rng` module is public so the CLI's fit tests can draw from it.
+- Validation: M/G/1 with empirical and with discrete service against Pollaczek-Khinchine, and M^X/M/1 with a discrete group size against Gross & Harris.
+- `simulancer fit FILE [--column] [--unit] [--empirical]`: exponential, uniform, triangular (range + the mode that matches the mean), lognormal, gamma (MLE: Minka's start + Newton) and Weibull (MLE by bisection), ranked by KS distance, with Stephens' p-value labeled as optimistic. Reads CSV with `,`/`;`/tab and a decimal comma when the separator isn't a comma. No crates added.
+- **Fitting on the Modeling page** (the user's call, 2026-11-28: "tem que ir para o Modeling, abrindo uma caixa de diálogo para selecionar o arquivo"): **Fit from data…** under every time distribution opens the system's file dialog; the file is read in the browser and sent to `POST /api/v1/fit` (the CLI's code, nothing stored, 32 MB limit), and a dialog ranks the candidates with a column and unit picker. **Use** writes the expression into the model, so the data file isn't part of the project. The values as they are (`empirical`) are offered up to 1,000 values; more would make the model unreadable.
+- Not done (issue #96 steps 2 and 3): data files read by the model, trace-driven arrivals.
+
 ## Scenario comparison (implemented 2026-10-09)
 
 - `simulancer compare base.yaml scenario.yaml` runs both models with the same seed and replication numbers. Random streams come from (seed, replication, object name), so wherever the two models share names they see the same arrivals, process times and failures (common random numbers).
@@ -298,6 +308,23 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 
   CI uploads the screenshots as an artifact for reviewing the UI from GitHub. It caught two bugs before commit: diagram labels sized in meters instead of pixels, and default capacities showing as empty fields.
 - **Order of work:** scenario files (done), `serve` + API (done), the web UI (done), then packaging (parameter forms, run, progress, report, 2D replay, 3D placeholder), then packaging (static binary, Dockerfile, service file example).
+
+## Expected results and `simulancer test` (2026-11-27, issue #94)
+
+- Expectations live in the **model file** (`expect:`), not the project file: the CLI and CI only see model files, scenarios inherit them from their base, and in a project they're versioned with the model. Additive and optional, so `simulancer/0.1` files stay valid.
+- Each names `object` + `measure` (as the full table does) with `at_least`/`at_most` in the measure's terms: a time with a unit for seconds, a percentage for fractions, a plain number otherwise (throughput per `throughput_per`). The model crate keeps every reading of a limit (`Bound`); the CLI picks by the measure's unit, since only it knows the measures. Unknown measures and wrong units are errors before the run starts (and in `validate`).
+- `check: mean` (default) or `interval` (the whole 95% CI must be in range). With one replication, the mean is used.
+- Every run checks them (stdout, report section after the headline tiles, `summary.json` `expectations`); `simulancer test MODEL...` exits 1 when one isn't met. CI runs it on every example; conveyor-line has three expectations (its scenario inherits them).
+- Not done: editing expectations on the Modeling page (YAML only for now); see the issue.
+
+## Observed values: validating a model against the real system (2026-11-27, issue #97)
+
+- `observed:` in the model file, next to `expect:` (same reasons: CLI, CI, versioned with the model): `object`, `measure`, `value` or `values` (one per period), `source`, `close_within`. Values are read per the measure's unit like expectation limits (`expect::read_value`).
+- Verdicts: *consistent* (several values: Welch 95% interval on observed − model includes 0; one value: inside the prediction interval of one replication, mean ± t·sd·√(1 + 1/n)), *close* (within `close_within`, 10% of the model's mean by default, 2 points for shares of time), *off*. A single period is compared with the spread of single replications, not with the CI of the mean, which would reject a right model almost always.
+- Informative only: `simulancer test` doesn't fail on *off* (that's what `expect:` is for).
+- Shown in `run`'s output, the report ("Compared with the real system", after expected results) and `summary.json` `observations`. Docs: Methods → Validating your model (face validity, historical data, why one month isn't a CI, what counts as validated).
+- two-cells carries made-up example observations, labeled as such in `source`, to show the format.
+- Both confirmed by the user on 2026-11-28: the 10% (2 points) default stays independent of `experiment.precision`, and two-cells keeps its labeled example data.
 
 ## Roles: modelers and deciders (2026-11-27, issue #92)
 
