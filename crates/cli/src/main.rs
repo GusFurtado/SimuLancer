@@ -1,14 +1,18 @@
 mod compare;
 mod decisions;
+mod expect;
 mod files;
+mod fit;
 mod markdown;
 mod measures;
+mod observed;
 mod output;
 mod plain;
 mod precision;
 mod projects;
 mod rank;
 mod report;
+mod roles;
 mod runner;
 mod scenarios;
 mod server;
@@ -53,6 +57,44 @@ enum Command {
     Compare(CompareArgs),
     /// Serve the web application and its HTTP API.
     Serve(server::ServeArgs),
+    /// Run models and check their expected results (`expect:`); fails when
+    /// one isn't met, for CI.
+    Test(TestArgs),
+    /// Suggest a distribution for observed durations: a column of a CSV
+    /// file, or a plain list with one value per line.
+    Fit(FitArgs),
+}
+
+#[derive(Args)]
+struct TestArgs {
+    /// Model or scenario files to test.
+    #[arg(required = true)]
+    models: Vec<PathBuf>,
+    /// Number of replications, overriding each model's setting.
+    #[arg(short, long)]
+    replications: Option<u32>,
+    /// Threads to run replications on [default: all CPU cores].
+    #[arg(short, long)]
+    threads: Option<usize>,
+    /// Where to write each model's result files [default: results/<model name>].
+    #[arg(short, long)]
+    output_dir: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct FitArgs {
+    /// The CSV file (or plain list) with the observed durations.
+    file: PathBuf,
+    /// The column to fit, by header name or position (1 is the first).
+    /// Needed when the file has more than one column.
+    #[arg(short, long)]
+    column: Option<String>,
+    /// The unit the values are in: s, min, h or d.
+    #[arg(short, long, default_value = "min")]
+    unit: String,
+    /// Print the values as `empirical(...)`, to use the data as they are.
+    #[arg(long)]
+    empirical: bool,
 }
 
 #[derive(Args)]
@@ -102,6 +144,30 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             };
             print!("{}", describe(model, &loaded));
+            match expect::resolve(&loaded) {
+                Ok(expected) if !expected.is_empty() => {
+                    println!("\nexpected results: {}", expected.len());
+                }
+                Ok(_) => {}
+                Err(problems) => {
+                    for p in problems {
+                        eprintln!("error: {p}");
+                    }
+                    return ExitCode::FAILURE;
+                }
+            }
+            match observed::resolve(&loaded) {
+                Ok(observed) if !observed.is_empty() => {
+                    println!("observed values to compare with: {}", observed.len());
+                }
+                Ok(_) => {}
+                Err(problems) => {
+                    for p in problems {
+                        eprintln!("error: {p}");
+                    }
+                    return ExitCode::FAILURE;
+                }
+            }
             match files::load_layout(model, layout.as_deref(), &loaded) {
                 Ok(None) => ExitCode::SUCCESS,
                 Ok(Some(l)) => {
@@ -119,6 +185,12 @@ fn main() -> ExitCode {
         }
         Command::Run(args) => report_errors(run(args)),
         Command::Compare(args) => report_errors(compare_scenarios(args)),
+        Command::Test(args) => match test_models(args) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(e) => report_errors(Err(e)),
+        },
+        Command::Fit(args) => report_errors(fit_command(args)),
         Command::Serve(args) => report_errors(server::serve(args)),
     }
 }
@@ -228,6 +300,135 @@ fn compare_scenarios(args: &CompareArgs) -> Result<(), String> {
     Ok(())
 }
 
+/// "expected results: 2 of 3 met", then each one.
+fn expectations_text(outcomes: &[expect::Outcome]) -> String {
+    let met = outcomes.iter().filter(|o| o.met).count();
+    let mut out = format!("expected results: {met} of {} met\n", outcomes.len());
+    for o in outcomes {
+        out += &format!("  {}\n", o.text);
+    }
+    out
+}
+
+/// Runs each model and checks its expectations. Ok(true) when all are met.
+fn test_models(args: &TestArgs) -> Result<bool, String> {
+    let (mut met, mut total, mut failed_models) = (0, 0, Vec::new());
+    for path in &args.models {
+        let model =
+            load(path).ok_or_else(|| format!("{} has errors (see above)", path.display()))?;
+        let out_dir = match &args.output_dir {
+            Some(dir) if args.models.len() > 1 => dir.join(&model.name),
+            Some(dir) => dir.clone(),
+            None => Path::new("results").join(&model.name),
+        };
+        let layout = files::load_layout(path, None, &model).ok().flatten();
+        let outcome = runner::execute(
+            &model,
+            &runner::RunOptions {
+                replications: args.replications,
+                threads: thread_count(args.threads),
+                log_replication: 1,
+                layout: layout.as_ref().map(|l| &l.layout),
+                progress: None,
+                key_results: &[],
+            },
+            &out_dir,
+        )?;
+        if outcome.expectations.is_empty() {
+            println!(
+                "{}: no expected results (add `expect:` to the model)\n",
+                path.display()
+            );
+            continue;
+        }
+        let ok = outcome.expectations.iter().filter(|o| o.met).count();
+        met += ok;
+        total += outcome.expectations.len();
+        if ok < outcome.expectations.len() {
+            failed_models.push(path.display().to_string());
+        }
+        println!(
+            "{} ({} replications): {}",
+            path.display(),
+            outcome.spec.experiment.replications,
+            expectations_text(&outcome.expectations)
+        );
+    }
+    println!("{met} of {total} expected results met");
+    if !failed_models.is_empty() {
+        println!("not met in: {}", failed_models.join(", "));
+    }
+    Ok(failed_models.is_empty())
+}
+
+fn fit_command(args: &FitArgs) -> Result<(), String> {
+    if !["s", "min", "h", "d"].contains(&args.unit.as_str()) {
+        return Err(format!("--unit is s, min, h or d, got `{}`", args.unit));
+    }
+    let values = fit::read_column(&args.file, args.column.as_deref())?;
+    if args.empirical {
+        println!("{}", fit::empirical(&values, &args.unit));
+        return Ok(());
+    }
+    let unit = &args.unit;
+    let (mean, sd, min, max) = fit::describe(&values);
+    println!(
+        "{}: {} values, mean {} {unit}, sd {} {unit}, from {} to {} {unit}\n",
+        args.file.display(),
+        values.len(),
+        fit::short(mean),
+        fit::short(sd),
+        fit::short(min),
+        fit::short(max),
+    );
+    let candidates = fit::fit(&values, unit);
+    let width = candidates
+        .iter()
+        .map(|c| c.expression.chars().count())
+        .max()
+        .unwrap_or(0)
+        .max(12);
+    println!(
+        "  {:<width$}  {:>6}  {:>6}  {:>10}  {:>10}",
+        "distribution", "KS D", "p", "mean", "sd"
+    );
+    for c in &candidates {
+        println!(
+            "  {:<width$}  {:>6.3}  {:>6.3}  {:>10}  {:>10}",
+            c.expression,
+            c.ks,
+            c.p,
+            format!("{} {unit}", fit::short(c.mean)),
+            format!("{} {unit}", fit::short(c.sd)),
+        );
+    }
+    if let Some(best) = candidates.first() {
+        println!("\nbest fit: {}", best.expression);
+        if best.p < 0.05 {
+            println!(
+                "warning: even the best fit is far from the data (p < 0.05): consider `--empirical`, which uses the values as they are"
+            );
+        }
+    }
+    println!(
+        "\nKS D is the largest gap between the fitted and the observed distribution (smaller is better). \
+         The p-values are optimistic, since each distribution's parameters come from the same data. \
+         To use the values as they are: simulancer fit {} --empirical{}",
+        args.file.display(),
+        args.column
+            .as_ref()
+            .map(|c| format!(" --column {c}"))
+            .unwrap_or_default()
+    );
+    if values.len() < 30 {
+        println!(
+            "\nwarning: {} values are few for telling distributions apart; collect more if you can",
+            values.len()
+        );
+    }
+    Ok(())
+}
+
 fn run(args: &RunArgs) -> Result<(), String> {
     let model = load(&args.model).ok_or("the model has errors (see above)")?;
     let layout = match files::load_layout(&args.model, args.layout.as_deref(), &model) {
@@ -284,6 +485,15 @@ fn run(args: &RunArgs) -> Result<(), String> {
                 duration(suggested),
             ),
             _ => {}
+        }
+    }
+    if !outcome.expectations.is_empty() {
+        print!("\n{}", expectations_text(&outcome.expectations));
+    }
+    if !outcome.observations.is_empty() {
+        println!("\ncompared with the real system:");
+        for o in &outcome.observations {
+            println!("  {}", o.text);
         }
     }
     if let Some(warning) = outcome.precision.as_ref().and_then(precision_warning) {
@@ -692,7 +902,34 @@ fn count_text(count: &Count) -> String {
     match count {
         Count::Fixed(n) => n.to_string(),
         Count::Uniform { min, max } => format!("{min} to {max}"),
+        Count::Discrete { values, cumulative } => {
+            let values: Vec<f64> = values.iter().map(|v| f64::from(*v)).collect();
+            discrete_text(&values, cumulative, |v| v.to_string())
+        }
     }
+}
+
+/// `discrete(2 min: 30%, 5 min: 70%)`, or a summary when there are many values.
+fn discrete_text(values: &[f64], cumulative: &[f64], value: impl Fn(f64) -> String) -> String {
+    if values.len() > 6 {
+        return format!(
+            "discrete({} values from {} to {})",
+            values.len(),
+            value(values.iter().copied().fold(f64::INFINITY, f64::min)),
+            value(values.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
+        );
+    }
+    let mut before = 0.0;
+    let items: Vec<String> = values
+        .iter()
+        .zip(cumulative)
+        .map(|(v, c)| {
+            let p = (c - before) * 100.0;
+            before = *c;
+            format!("{}: {}%", value(*v), (p * 10.0).round() / 10.0)
+        })
+        .collect();
+    format!("discrete({})", items.join(", "))
 }
 
 fn conveyor_list(spec: &Spec, conveyors: &[usize]) -> String {
@@ -853,6 +1090,16 @@ fn dist_body(d: &Distribution, value: impl Fn(f64) -> String) -> String {
         Distribution::Gamma { shape, scale } => {
             format!("gamma(shape {shape}, scale {})", duration(scale))
         }
+        Distribution::Empirical { ref points } => format!(
+            "empirical({} values from {} to {})",
+            points.len(),
+            duration(points[0]),
+            duration(points[points.len() - 1])
+        ),
+        Distribution::Discrete {
+            ref values,
+            ref cumulative,
+        } => discrete_text(values, cumulative, &duration),
     }
 }
 

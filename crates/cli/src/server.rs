@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::{Path as UrlPath, Query, State};
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -33,12 +33,14 @@ use tower_http::compression::CompressionLayer;
 
 use crate::compare::compare_pair;
 use crate::decisions::{self, Exposed, Target};
+use crate::fit;
 use crate::markdown;
 use crate::measures::{self, Measure};
 use crate::output::layout_json;
 use crate::plain;
 use crate::precision::KeyResult;
 use crate::projects::{self, DOCUMENTATION_FILE, PROJECT_FILE, ProjectFile, Projects};
+use crate::roles::{Role, Roles, decider_may};
 use crate::runner::{self, RunOptions};
 use crate::scenarios::Scenarios;
 use crate::thread_count;
@@ -59,6 +61,16 @@ pub struct ServeArgs {
     /// Threads per run [default: all CPU cores].
     #[arg(short, long)]
     threads: Option<usize>,
+    /// Turns roles on: the header the reverse proxy sets with the user's
+    /// groups (e.g. `X-Forwarded-Groups`). Users in a modeler group can build
+    /// and publish models; everyone else only builds and compares scenarios.
+    /// Without it, everyone can do everything.
+    #[arg(long)]
+    role_header: Option<String>,
+    /// The groups, in the role header, of people who build models
+    /// (comma-separated).
+    #[arg(long, default_value = "modeler", value_delimiter = ',')]
+    modelers: Vec<String>,
 }
 
 /// A run's folder name: `<seconds>-<n>`. Returns `n`.
@@ -214,7 +226,29 @@ pub fn serve(args: &ServeArgs) -> Result<(), String> {
     }
     let projects = Projects::new(projects_dir);
     let scenarios = Scenarios::new(args.data.join("scenarios"));
-    let state = AppState::start(projects, scenarios, runs_dir, thread_count(args.threads));
+    let roles = match &args.role_header {
+        None => None,
+        Some(name) => Some(Roles {
+            header: name
+                .parse()
+                .map_err(|_| format!("`{name}` isn't a valid header name"))?,
+            modelers: args
+                .modelers
+                .iter()
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty())
+                .collect(),
+        }),
+    };
+    if let Some(r) = &roles {
+        println!(
+            "roles on: modelers are the groups {} in {}",
+            r.modelers.join(", "),
+            r.header
+        );
+    }
+    let state = AppState::start(projects, scenarios, runs_dir, thread_count(args.threads))
+        .with_roles(roles);
     let address = SocketAddr::new(args.host, args.port);
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     runtime.block_on(async {
@@ -268,6 +302,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/favicon.ico", get(asset("favicon-32.png")))
         .route("/icon-180.png", get(asset("icon-180.png")))
         .route("/api/v1/health", get(health))
+        .route("/api/v1/me", get(me))
         .route("/api/v1/projects", get(list_projects).post(create_project))
         .route("/api/v1/templates", get(list_templates))
         .route(
@@ -297,8 +332,50 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/v1/runs", get(list_runs).post(start_run))
         .route("/api/v1/runs/{id}", get(get_run).delete(delete_run))
         .route("/api/v1/runs/{id}/files/{name}", get(get_run_file))
+        .route(
+            "/api/v1/fit",
+            post(fit_data).layer(DefaultBodyLimit::max(FIT_LIMIT)),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&state),
+            enforce_roles,
+        ))
         .layer(CompressionLayer::new())
         .with_state(state)
+}
+
+/// With roles on, keeps deciders to what they may do, and tells handlers
+/// the role of each request.
+async fn enforce_roles(
+    State(state): State<Arc<AppState>>,
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let role = state.role(request.headers());
+    if role == Role::Decider && !decider_may(request.method(), request.uri().path()) {
+        if request.uri().path() == "/modeling" {
+            return (
+                StatusCode::FORBIDDEN,
+                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                "<!doctype html><meta charset=utf-8><title>SimuLancer</title>\
+                 <p style=\"font: 16px system-ui; margin: 40px\">The Modeling page is for the people who build the models. \
+                 You can compare scenarios of the published versions on the <a href=\"./\">projects' Simulation pages</a>.</p>",
+            )
+                .into_response();
+        }
+        return error(
+            StatusCode::FORBIDDEN,
+            "this needs a modeler: people who decide build and compare scenarios of published versions",
+        );
+    }
+    request.extensions_mut().insert(role);
+    next.run(request).await
+}
+
+/// The role of whoever asks, so the pages show only what they may do.
+async fn me(State(state): State<Arc<AppState>>, headers: axum::http::HeaderMap) -> Response {
+    let roles = state.roles.lock().expect("roles lock").is_some();
+    Json(json!({ "role": state.role(&headers), "roles": roles })).into_response()
 }
 
 // --- web pages: plain HTML/CSS/JS and the icon, compiled into the binary -----
@@ -397,6 +474,8 @@ pub struct AppState {
     comparisons: Mutex<Vec<ComparisonJob>>,
     queue: mpsc::Sender<String>,
     next_id: AtomicU64,
+    /// Who may change models, when the proxy says (`--role-header`).
+    roles: Mutex<Option<Roles>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -502,6 +581,7 @@ impl AppState {
             comparisons: Mutex::new(comparisons),
             queue,
             next_id: AtomicU64::new(next_id),
+            roles: Mutex::new(None),
         });
         let worker = Arc::clone(&state);
         thread::spawn(move || {
@@ -568,6 +648,20 @@ impl AppState {
                 problems.join("; ")
             ))
         }
+    }
+
+    /// Turns roles on (or off, with None).
+    pub fn with_roles(self: Arc<Self>, roles: Option<Roles>) -> Arc<Self> {
+        *self.roles.lock().expect("roles lock") = roles;
+        self
+    }
+
+    fn role(&self, headers: &axum::http::HeaderMap) -> Role {
+        self.roles
+            .lock()
+            .expect("roles lock")
+            .as_ref()
+            .map_or(Role::Modeler, |r| r.role(headers))
     }
 
     fn update(&self, id: &str, f: impl FnOnce(&mut Job)) {
@@ -763,6 +857,24 @@ fn load_with(
     } else {
         apply_changes(&base, &model_file, changes).map_err(LoadProblem::Invalid)?
     };
+    // Expected results and observed values that can't be read are model errors too.
+    let unreadable = [
+        crate::expect::resolve(&model).err(),
+        crate::observed::resolve(&model).err(),
+    ];
+    if let Some(problems) = unreadable.into_iter().flatten().reduce(|mut a, b| {
+        a.extend(b);
+        a
+    }) {
+        return Err(LoadProblem::Invalid(
+            problems
+                .into_iter()
+                .map(|message| {
+                    json!({ "change": null, "file": model_file, "line": null, "column": null, "message": message })
+                })
+                .collect(),
+        ));
+    }
     let layout_source = match layout {
         Some(tree) => Ok(Some(layout_text(tree, &project.model))),
         None => state
@@ -964,6 +1076,88 @@ fn project_problems(problems: &[String]) -> Vec<Value> {
         .iter()
         .map(|message| json!({ "change": null, "file": PROJECT_FILE, "line": null, "column": null, "message": message }))
         .collect()
+}
+
+// --- fitting observed data --------------------------------------------------------
+
+/// The largest CSV the Modeling page may send to be fitted.
+const FIT_LIMIT: usize = 32 * 1024 * 1024;
+
+/// Above this many values, `empirical(...)` would make the model unreadable:
+/// the page offers only the fitted distributions.
+const EMPIRICAL_MAX: usize = 1000;
+
+#[derive(Deserialize)]
+struct FitRequest {
+    /// The file's name, for messages.
+    #[serde(default)]
+    name: Option<String>,
+    /// The file's contents: CSV, or one value per line.
+    text: String,
+    /// A header name or a 1-based position; needed with several columns.
+    #[serde(default)]
+    column: Option<String>,
+    /// The unit the values are in: s, min, h or d.
+    #[serde(default = "default_fit_unit")]
+    unit: String,
+}
+
+fn default_fit_unit() -> String {
+    "min".into()
+}
+
+/// `simulancer fit` for the Modeling page: the file's columns, and once one
+/// is chosen (or there's only one), the ranked candidates.
+async fn fit_data(Json(request): Json<FitRequest>) -> Response {
+    if !["s", "min", "h", "d"].contains(&request.unit.as_str()) {
+        return error(
+            StatusCode::BAD_REQUEST,
+            format!("the unit is s, min, h or d, got `{}`", request.unit),
+        );
+    }
+    let name = request.name.as_deref().unwrap_or("the file");
+    let columns = fit::columns(&request.text);
+    if columns.is_empty() {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, format!("{name} is empty"));
+    }
+    let column = match request.column {
+        Some(c) => c,
+        None if columns.len() == 1 => columns[0].clone(),
+        // Let the page ask which column.
+        None => return Json(json!({ "columns": columns, "column": null })).into_response(),
+    };
+    let values = match fit::parse_column(&request.text, name, Some(&column)) {
+        Ok(values) => values,
+        Err(message) => return error(StatusCode::UNPROCESSABLE_ENTITY, message),
+    };
+    let unit = &request.unit;
+    let (mean, sd, min, max) = fit::describe(&values);
+    let candidates: Vec<Value> = fit::fit(&values, unit)
+        .iter()
+        .map(|c| {
+            json!({
+                "expression": c.expression,
+                "ks": c.ks,
+                "p": c.p,
+                "mean": format!("{} {unit}", fit::short(c.mean)),
+                "sd": format!("{} {unit}", fit::short(c.sd)),
+            })
+        })
+        .collect();
+    let t = |v: f64| format!("{} {unit}", fit::short(v));
+    Json(json!({
+        "columns": columns,
+        "column": column,
+        "count": values.len(),
+        "mean": t(mean),
+        "sd": t(sd),
+        "min": t(min),
+        "max": t(max),
+        "candidates": candidates,
+        "empirical": (values.len() <= EMPIRICAL_MAX).then(|| fit::empirical(&values, unit)),
+        "empirical_max": EMPIRICAL_MAX,
+    }))
+    .into_response()
 }
 
 // --- health ----------------------------------------------------------------------
@@ -1451,8 +1645,17 @@ struct RunRequest {
 
 async fn start_run(
     State(state): State<Arc<AppState>>,
+    axum::Extension(role): axum::Extension<Role>,
     Json(request): Json<RunRequest>,
 ) -> Response {
+    if role == Role::Decider
+        && (request.version.is_none() || !request.changes.is_empty() || request.layout.is_some())
+    {
+        return error(
+            StatusCode::FORBIDDEN,
+            "people who decide can run published versions as they are; running the working copy or changes needs a modeler",
+        );
+    }
     if request.replications == Some(0) {
         return error(StatusCode::BAD_REQUEST, "`replications` must be at least 1");
     }
@@ -2196,6 +2399,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fits_a_column_sent_by_the_page() {
+        let (app, root) = app("fit");
+        let text = "order;minutes;who\n1;2,5;a\n2;3,1;b\n3;4,0;a\n4;2,2;b\n5;3,6;a\n";
+        // Several columns: the page asks which one first.
+        let (status, body) = call(
+            &app,
+            "POST",
+            "/api/v1/fit",
+            Some(json!({ "name": "times.csv", "text": text })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["columns"], json!(["order", "minutes", "who"]));
+        assert_eq!(body["column"], Value::Null);
+        assert!(body.get("candidates").is_none());
+
+        let (status, body) = call(
+            &app,
+            "POST",
+            "/api/v1/fit",
+            Some(json!({ "name": "times.csv", "text": text, "column": "minutes", "unit": "min" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["count"], 5);
+        assert_eq!(body["min"], "2.2 min");
+        assert_eq!(
+            body["empirical"],
+            "empirical(2.2 min, 2.5 min, 3.1 min, 3.6 min, 4 min)"
+        );
+        let candidates = body["candidates"].as_array().unwrap();
+        assert!(candidates.len() >= 5);
+        let ks: Vec<f64> = candidates
+            .iter()
+            .map(|c| c["ks"].as_f64().unwrap())
+            .collect();
+        assert!(ks.windows(2).all(|w| w[0] <= w[1]), "best first: {ks:?}");
+        // Every suggestion is a valid process time.
+        let blank = include_str!("../../../examples/blank.yaml");
+        assert!(blank.contains("triangular(40 s, 50 s, 70 s)"));
+        for c in candidates {
+            let yaml = blank.replace(
+                "triangular(40 s, 50 s, 70 s)",
+                c["expression"].as_str().unwrap(),
+            );
+            if let Err(e) = simulancer_model::load_str(&yaml) {
+                panic!("{}: {e:?}", c["expression"]);
+            }
+        }
+
+        // A column that isn't numbers, and a unit that isn't one.
+        let (status, body) = call(
+            &app,
+            "POST",
+            "/api/v1/fit",
+            Some(json!({ "name": "times.csv", "text": text, "column": "who" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            body["error"].as_str().unwrap().contains("not a number"),
+            "{body}"
+        );
+        let (status, _) = call(
+            &app,
+            "POST",
+            "/api/v1/fit",
+            Some(json!({ "text": "1\n2\n", "unit": "weeks" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn lists_projects_with_their_published_version() {
         let (app, root) = app("list");
         let (status, body) = call(&app, "GET", "/api/v1/projects", None).await;
@@ -2763,6 +3041,148 @@ mod tests {
             let sentence = r["sentence"].as_str().unwrap();
             assert!(sentence.starts_with(r["label"].as_str().unwrap()), "{r}");
             assert!(r["clear"].is_boolean(), "{r}");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// With roles on, a decider builds and compares scenarios of published
+    /// versions, and gets a 403 on everything that changes a model or project.
+    #[tokio::test]
+    async fn deciders_cant_change_models() {
+        let root =
+            std::env::temp_dir().join(format!("simulancer-serve-{}-roles", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("projects")).unwrap();
+        let projects = Projects::new(root.join("projects"));
+        projects::create_from_template(&projects, "two-cells", "two-cells", None).unwrap();
+        let state = AppState::start(
+            projects,
+            Scenarios::new(root.join("scenarios")),
+            root.join("runs"),
+            2,
+        )
+        .with_roles(Some(Roles {
+            header: "x-forwarded-groups".parse().unwrap(),
+            modelers: vec!["engineering".into()],
+        }));
+        let app = router(state);
+        let as_who = |groups: &'static str| {
+            let app = app.clone();
+            move |method: &'static str, uri: String, body: Option<Value>| {
+                let app = app.clone();
+                async move {
+                    let request = Request::builder()
+                        .method(method)
+                        .uri(uri)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .header("x-forwarded-groups", groups)
+                        .body(body.map_or(Body::empty(), |b| Body::from(b.to_string())))
+                        .unwrap();
+                    let response = app.oneshot(request).await.unwrap();
+                    let status = response.status();
+                    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+                    (
+                        status,
+                        serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+                    )
+                }
+            }
+        };
+        let decider = as_who("managers");
+        let modeler = as_who("staff, engineering");
+
+        let (_, me) = decider("GET", "/api/v1/me".into(), None).await;
+        assert_eq!(me, json!({ "role": "decider", "roles": true }));
+        let (_, me) = modeler("GET", "/api/v1/me".into(), None).await;
+        assert_eq!(me["role"], "modeler");
+
+        // What a decider may do.
+        let (status, _) = decider("GET", "/api/v1/projects/two-cells".into(), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, scenario) = decider(
+            "POST",
+            "/api/v1/projects/two-cells/scenarios".into(),
+            Some(json!({ "version": "v1", "name": "Two inspectors", "decisions": { "inspectors": 2 } })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{scenario}");
+        let (status, c) = decider(
+            "POST",
+            "/api/v1/comparisons".into(),
+            Some(
+                json!({ "project": "two-cells", "scenarios": [scenario["id"]], "replications": 2 }),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{c}");
+        let mut runs = vec![c["current"]["run"].as_str().unwrap().to_string()];
+        for s in c["scenarios"].as_array().unwrap() {
+            runs.push(s["run"].as_str().unwrap().to_string());
+        }
+        let (status, run) = decider(
+            "POST",
+            "/api/v1/runs".into(),
+            Some(json!({ "project": "two-cells", "version": "v1", "replications": 2 })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        runs.push(run["id"].as_str().unwrap().to_string());
+
+        // What only modelers may do.
+        for (method, uri, body) in [
+            ("GET", "/modeling".to_string(), None),
+            (
+                "POST",
+                "/api/v1/projects".to_string(),
+                Some(json!({ "id": "x" })),
+            ),
+            (
+                "PATCH",
+                "/api/v1/projects/two-cells".to_string(),
+                Some(json!({ "name": "Y" })),
+            ),
+            (
+                "POST",
+                "/api/v1/projects/two-cells/save".to_string(),
+                Some(json!({ "message": "m" })),
+            ),
+            (
+                "POST",
+                "/api/v1/projects/two-cells/publish".to_string(),
+                Some(json!({})),
+            ),
+            (
+                "POST",
+                "/api/v1/projects/two-cells/archive".to_string(),
+                None,
+            ),
+            ("DELETE", "/api/v1/projects/two-cells".to_string(), None),
+            (
+                "POST",
+                "/api/v1/runs".to_string(),
+                Some(json!({ "project": "two-cells" })),
+            ),
+            (
+                "POST",
+                "/api/v1/runs".to_string(),
+                Some(
+                    json!({ "project": "two-cells", "version": "v1", "changes": { "experiment.seed": 2 } }),
+                ),
+            ),
+        ] {
+            let (status, _) = decider(method, uri.clone(), body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+        let (status, _) = modeler(
+            "PATCH",
+            "/api/v1/projects/two-cells".into(),
+            Some(json!({ "name": "Two mills" })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        // The runs write into root until they finish.
+        for run in &runs {
+            wait_for(&app, run).await;
         }
         fs::remove_dir_all(root).unwrap();
     }
