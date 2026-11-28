@@ -1,6 +1,6 @@
 # Getting started
 
-SimuLancer is one program, `simulancer`, for Linux, Windows and macOS, with four commands: `validate` and `run` for a model, `compare` for two of them, and `serve` for the web app.
+SimuLancer is one program, `simulancer`, for Linux, Windows and macOS. Its commands: `validate`, `run` and `test` for a model, `compare` for two of them, `fit` for observed data, and `serve` for the web app.
 
 ## Install
 
@@ -9,7 +9,7 @@ SimuLancer is one program, `simulancer`, for Linux, Windows and macOS, with four
     Each release on the [releases page](https://github.com/GusFurtado/SimuLancer/releases) has a static Linux binary (x86_64) packed with the examples, the documentation and the deploy files. Set `v` to the latest version listed there:
 
     ```sh
-    v=v0.1.0
+    v=v0.2.0
     base=https://github.com/GusFurtado/SimuLancer/releases/download/$v
     curl -LO $base/simulancer-$v-x86_64-linux.tar.gz
     curl -LO $base/simulancer-$v-x86_64-linux.tar.gz.sha256
