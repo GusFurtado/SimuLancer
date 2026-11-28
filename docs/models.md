@@ -30,7 +30,7 @@ outputs:    { ... }   # optional
 ## Names
 
 - **Allowed characters:** names use letters, digits, `_` and `-`, and start with a letter or `_`.
-- **Uniqueness:** sources, servers, conveyors, queues, sinks and resources share one namespace. Part types have their own.
+- **Uniqueness:** sources, servers, conveyors, queues, transports, vehicles, sinks and resources share one namespace. Part types, attributes, schedules and lines each have their own.
 
 ## What flows (`parts`)
 
@@ -61,8 +61,19 @@ Times can be random. Write a distribution with its parameters in time units:
 | Lognormal | `"lognormal(mean: 10 min, sd: 4 min)"` | mean and standard deviation of the times themselves |
 | Weibull | `"weibull(shape: 1.5, scale: 1 h)"` | shape (a plain number), scale |
 | Gamma | `"gamma(shape: 2, scale: 30 s)"` | shape (a plain number), scale; the mean is shape × scale |
+| Empirical | `"empirical(2 min, 3.5 min, 4 min, 7 min)"` | observed values, in any order |
+| Discrete | `"discrete(2 min: 30%, 5 min: 70%)"` | values with their probabilities |
 
 Parameters can be named (`mean: 10 min`) or given in order.
+
+### Using observed data
+
+- **`empirical(...)`** takes observed times and draws between them: sorted, the values split the range into gaps that are equally likely, and a draw falls uniformly inside its gap (Law's continuous empirical distribution). It never goes below the smallest value or above the largest. It needs at least two different values, and takes up to 10,000.
+- **`discrete(...)`** draws only the values it lists. Give each a percentage (they must add up to 100%) or a plain weight (`2 min: 3, 5 min: 7`); values without probabilities are equally likely, so `discrete(...)` of observed values replays them as they are, repeats included.
+- **`simulancer fit data.csv --column minutes`** suggests a distribution for a column of observed durations: it fits exponential, uniform, triangular, lognormal, gamma and Weibull, ranks them by how far each is from the data (the Kolmogorov-Smirnov distance), and prints each as the expression to paste. `--empirical` prints the values as `empirical(...)` instead. See [Command line](cli.md#fit).
+- **On the Modeling page**, every time distribution has **Fit from data…**: pick a CSV file, choose the column and the unit its values are in, and the same ranking appears; **Use** puts a distribution (or the values as they are, up to 1,000 of them) in the model. The file isn't kept: only the expression goes into the model.
+
+Which to use: a fitted distribution smooths the data and can draw values a little outside what was observed, which suits most process times. `empirical` keeps the shape of the data when no distribution fits. `discrete` suits values that only come in steps, like a fixed set of recipes.
 
 ## Part types (`entities`)
 
@@ -124,7 +135,7 @@ sources:
 
   Arrivals are random (a Poisson process) at each period's rate, the same every day, and none outside the periods. A period can run past midnight (`"22:00-02:00"`). With a `schedule` too, the source only creates parts while both say so (e.g. the rate by time of day, on weekdays only).
 - **A mix of types:** each arrival's type is drawn with the given shares, which must add up to 1.
-- **Arrivals in groups:** `group: 20` (or `group: { min: 20, max: 30 }`, each size equally likely) makes each arrival bring that many parts at once, like a truck of pallets. They get on in order; once one has to wait, the rest wait behind it, and the next arrival time starts when the last has got on. With `when_blocked: drop`, each part that finds no room is lost. All of a group arrive at the same instant, so a queue with room for one takes one of them before the next object takes anything.
+- **Arrivals in groups:** `group: 20` (or `group: { min: 20, max: 30 }`, each size equally likely, or `group: "discrete(10: 20%, 20: 80%)"`) makes each arrival bring that many parts at once, like a truck of pallets. They get on in order; once one has to wait, the rest wait behind it, and the next arrival time starts when the last has got on. With `when_blocked: drop`, each part that finds no room is lost. All of a group arrive at the same instant, so a queue with room for one takes one of them before the next object takes anything.
 - **`when_blocked`:** what happens when the outgoing conveyor is full.
   - `wait` stops the source until there's room. The next interarrival time starts when the part gets on.
   - `drop` discards the part and counts it as lost.
@@ -175,7 +186,7 @@ servers:
 - **Process time per part type:** every type that can reach the server must have a time.
 - **`needs`:** resource units the server holds while it processes a part (see below).
 - **Changeovers:** `changeover: "8 min"` adds a setup whenever a station starts a part of another type than the last it started; `changeover: { standard->premium: "8 min", premium->standard: "5 min" }` gives a time per change (changes not listed take none). With a capacity above 1, each slot remembers its own last type. The setup is part of the processing time (and of *busy*); servers report *changeovers* (how many) and *changeover* (the share of working time spent setting up).
-- **Splitting:** `splits_into: { carton: 10 }` (or `{ carton: { min: 8, max: 12 } }`) turns each part the server finishes into that many parts of another type, like a pallet broken into cartons. They leave one by one, and keep the time the original part arrived, so time in system counts from then.
+- **Splitting:** `splits_into: { carton: 10 }` (or `{ carton: { min: 8, max: 12 } }`, or `{ carton: "discrete(6: 50%, 12: 50%)" }`) turns each part the server finishes into that many parts of another type, like a pallet broken into cartons. They leave one by one, and keep the time the original part arrived, so time in system counts from then.
 - **Batches and kits:** see [Batches and assembly](#batches-and-assembly).
 
 ## Batches and assembly
@@ -394,6 +405,40 @@ outputs:
 
 - `summary` lists which measures to report; all of them by default.
 - `throughput_per` sets what every throughput is counted per. `hour`, `day` and `week` are calendar time: a line that works 80 hours a week and ships 1,900 machines a week reports 11.3 /h. A schedule's name counts per hour of that schedule's working time instead: the same line reports 23.8 /working h with `throughput_per: two_shifts`.
+
+## Expected results (`expect`)
+
+A model can say what its results should be, so that a change that breaks it shows up, like a failing test in code:
+
+```yaml
+expect:
+  - { object: shipping, measure: throughput, at_least: 54 }
+  - { object: shipping, measure: time in system, at_most: 40 min, check: interval }
+  - { label: Lathe busy, object: lathe, measure: busy, at_least: 70%, at_most: 85% }
+```
+
+- **`object` and `measure`** name a result as the report's full table does (`throughput`, `time in system`, `busy`, `waiting time`...). An unknown one is an error that lists what the object has.
+- **`at_least`, `at_most`** or both, in the measure's own terms: a time with its unit for durations (`40 min`), a percentage for shares of time (`85%`), and a plain number for everything else (parts, counts, and throughput per the model's `throughput_per`).
+- **`check`:** `mean` (the default) checks the mean; `interval` checks that the whole 95% confidence interval is in range, which is stricter and needs enough replications.
+- **`label`** is optional, for the report.
+
+Every run checks them: `run` prints each with its verdict, the report has an *Expected results* section, and `summary.json` has `expectations`. [`simulancer test`](cli.md#test) runs one or more models and exits with an error if any expectation isn't met, for CI. A [scenario](scenarios.md) keeps its base model's expectations, so `simulancer test` on a scenario checks that the change doesn't break them.
+
+Pick limits from what the real system must do, or from a validated run with some room: a limit right at the current mean fails half the time a harmless change moves it by noise. With `check: interval`, too few replications can fail a test the model actually meets.
+
+## Observed values (`observed`)
+
+What the real system did, to validate the model against: one value (`value`) or one per period (`values`), in the measure's terms, with an optional `source` and `close_within` (`10%` by default).
+
+```yaml
+observed:
+  - object: shipping
+    measure: throughput
+    values: [59.2, 60.8, 61.5, 58.9, 60.3]    # one per week
+    source: "Shipping scanner, weekly averages"
+```
+
+Every run compares them with the model's results and says *consistent*, *close* or *off*. See [Validating your model](methods/model-validation.md) for the method and how to pick the periods.
 
 ## Layout files
 

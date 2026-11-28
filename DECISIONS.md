@@ -219,6 +219,16 @@ For `first_available` and `shortest_queue`, if no output has room, the part take
 - **Example:** `examples/two-cells.yaml` (with a layout): `shortest_queue` into two mills, a `first_come` merge at inspection, 10% rework to mill A with `priority` over new parts. With `first_available` instead, mean time in system was 24.6 min instead of 9.1 min. The rule matters, and now it's one visible line in the model.
 - **Viewer auto layout:** objects without a layout file go in columns by distance from the sources. Backward conveyors and self-loops are drawn around the top, each in its own lane.
 
+## Empirical and discrete distributions, and `fit` (2026-11-27, issue #96)
+
+- `empirical(v1, v2, ...)`: continuous, piecewise linear between the sorted observations, each of the n − 1 gaps equally likely (Law's empirical distribution). One draw per sample, so common random numbers keep working. Bounded by the observations: it can't draw outside them, which is the usual criticism; a fitted distribution is the answer when the tails matter.
+- `discrete(v: p, ...)`: values with percentages (must sum to 100%), plain weights, or bare values (equally likely, so observed values replay as they are). Also for counts (`group`, `splits_into`): `Count::Discrete`. One draw per sample.
+- `Distribution` and `Count` are no longer `Copy` (the tables are `Arc<[f64]>`); the engine's `rng` module is public so the CLI's fit tests can draw from it.
+- Validation: M/G/1 with empirical and with discrete service against Pollaczek-Khinchine, and M^X/M/1 with a discrete group size against Gross & Harris.
+- `simulancer fit FILE [--column] [--unit] [--empirical]`: exponential, uniform, triangular (range + the mode that matches the mean), lognormal, gamma (MLE: Minka's start + Newton) and Weibull (MLE by bisection), ranked by KS distance, with Stephens' p-value labeled as optimistic. Reads CSV with `,`/`;`/tab and a decimal comma when the separator isn't a comma. No crates added.
+- **Fitting on the Modeling page** (the user's call, 2026-11-28: "tem que ir para o Modeling, abrindo uma caixa de diálogo para selecionar o arquivo"): **Fit from data…** under every time distribution opens the system's file dialog; the file is read in the browser and sent to `POST /api/v1/fit` (the CLI's code, nothing stored, 32 MB limit), and a dialog ranks the candidates with a column and unit picker. **Use** writes the expression into the model, so the data file isn't part of the project. The values as they are (`empirical`) are offered up to 1,000 values; more would make the model unreadable.
+- Not done (issue #96 steps 2 and 3): data files read by the model, trace-driven arrivals.
+
 ## Scenario comparison (implemented 2026-10-09)
 
 - `simulancer compare base.yaml scenario.yaml` runs both models with the same seed and replication numbers. Random streams come from (seed, replication, object name), so wherever the two models share names they see the same arrivals, process times and failures (common random numbers).
@@ -298,6 +308,56 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 
   CI uploads the screenshots as an artifact for reviewing the UI from GitHub. It caught two bugs before commit: diagram labels sized in meters instead of pixels, and default capacities showing as empty fields.
 - **Order of work:** scenario files (done), `serve` + API (done), the web UI (done), then packaging (parameter forms, run, progress, report, 2D replay, 3D placeholder), then packaging (static binary, Dockerfile, service file example).
+
+## Expected results and `simulancer test` (2026-11-27, issue #94)
+
+- Expectations live in the **model file** (`expect:`), not the project file: the CLI and CI only see model files, scenarios inherit them from their base, and in a project they're versioned with the model. Additive and optional, so `simulancer/0.1` files stay valid.
+- Each names `object` + `measure` (as the full table does) with `at_least`/`at_most` in the measure's terms: a time with a unit for seconds, a percentage for fractions, a plain number otherwise (throughput per `throughput_per`). The model crate keeps every reading of a limit (`Bound`); the CLI picks by the measure's unit, since only it knows the measures. Unknown measures and wrong units are errors before the run starts (and in `validate`).
+- `check: mean` (default) or `interval` (the whole 95% CI must be in range). With one replication, the mean is used.
+- Every run checks them (stdout, report section after the headline tiles, `summary.json` `expectations`); `simulancer test MODEL...` exits 1 when one isn't met. CI runs it on every example; conveyor-line has three expectations (its scenario inherits them).
+- Not done: editing expectations on the Modeling page (YAML only for now); see the issue.
+
+## Observed values: validating a model against the real system (2026-11-27, issue #97)
+
+- `observed:` in the model file, next to `expect:` (same reasons: CLI, CI, versioned with the model): `object`, `measure`, `value` or `values` (one per period), `source`, `close_within`. Values are read per the measure's unit like expectation limits (`expect::read_value`).
+- Verdicts: *consistent* (several values: Welch 95% interval on observed − model includes 0; one value: inside the prediction interval of one replication, mean ± t·sd·√(1 + 1/n)), *close* (within `close_within`, 10% of the model's mean by default, 2 points for shares of time), *off*. A single period is compared with the spread of single replications, not with the CI of the mean, which would reject a right model almost always.
+- Informative only: `simulancer test` doesn't fail on *off* (that's what `expect:` is for).
+- Shown in `run`'s output, the report ("Compared with the real system", after expected results) and `summary.json` `observations`. Docs: Methods → Validating your model (face validity, historical data, why one month isn't a CI, what counts as validated).
+- two-cells carries made-up example observations, labeled as such in `source`, to show the format.
+- Both confirmed by the user on 2026-11-28: the 10% (2 points) default stays independent of `experiment.precision`, and two-cells keeps its labeled example data.
+
+## Roles: modelers and deciders (2026-11-27, issue #92)
+
+- Roles come from a header the reverse proxy sets after its login (`serve --role-header X-Forwarded-Groups --modelers a,b`): SSO stays in the proxy, as `deploy.md` already said, and the server has no users or passwords. Without `--role-header`, everyone is a modeler (unchanged).
+- Deciders: every GET except `/modeling`; scenarios (create, update, delete), comparisons, and runs of a published version without changes (checked in `start_run`, since it needs the body). Everything else answers 403, by an axum middleware that also puts the `Role` in the request's extensions. `GET /api/v1/me` tells the pages, which hide unpublished projects, the ⋯ menu, new project, archived projects and the Modeling links.
+- Trust: the header is only safe if the proxy always overwrites it and the server is only reachable through the proxy; `deploy.md` says so in bold.
+- Path rules in the proxy (the other option in the issue) were left out: fragile, and the pages would still show buttons that fail.
+
+## Modeling guides (2026-11-27, issue #104)
+
+- `docs/guides/`: one page per pattern (failures, shifts, shared resources, rework, restocking, vehicles, priorities), plus choosing distributions, the templates and a checklist. Each pattern page has one complete model; `crates/cli/tests/docs.rs` loads every YAML block in `docs/guides/` that starts a model file, so the guides can't drift from the format (it caught two invalid examples while they were written).
+- The templates get one page with a table, not a page each: their own READMEs already explain each model; the page points to them by pattern.
+- Not yet in the guides (on other branches when written): expected results, observed values, empirical distributions and `fit`. Add them to the checklist and the distributions page when those merge.
+
+## Lowering the bus factor (2026-11-27, issue #101)
+
+- `CONTRIBUTING.md` (build, the tests that matter, pull requests, dependencies policy, the format policy, issues, license of contributions), `docs/architecture.md` (crates and modules, files on disk, reproducibility rules, where a change usually goes) and `docs/format.md` (versions, YAML rules, value/distribution/formula grammars, required keys, validity rules, the two semantics rules another implementation needs).
+- Issue templates for bugs and features (forms), with a link to the docs.
+- "Vendor survival risk" in why.md went from *done* to *partial*: the docs make it possible for someone else to continue, but there's still one maintainer.
+- Not done: a JSON Schema for the model format (planned in "YAML guardrails"), and labeling issues *good first issue* (none of the open ones is small enough yet).
+
+## Trying every value, and ranking (2026-11-27, issue #99, steps 1 and 2)
+
+- No new endpoint: a sweep is an ordinary comparison with one inline scenario per value (the existing limit of 12). The page builds them: every option of a choice; for a number, `step` if set, whole numbers when the limits are, else five evenly spaced values; the current value left out (it's the base); more than 12 thinned evenly.
+- Ranking (`rank.rs`), in every comparison with two scenarios or more, per result with a direction: the best mean against each other alternative on paired differences, Bonferroni-adjusted (each at 1 − 0.05/(k − 1)). Chosen over KN or other ranking-and-selection procedures because it needs no extra runs and is easy to explain in one sentence; it's conservative, and the page says "could be as good" rather than pick a winner it can't back. Ties and differences surely under 1% (1 point) are said as such.
+- With a ranking, the page's "does best" headline and the BEST tag come from it (only for a clear winner), replacing the per-scenario "clearly better than now" rule.
+- Not done (step 3): several decisions at once, designs of experiments, search.
+- The 12-scenario cap stays (the user, 2026-11-28: "12 parece um limite bem generoso"). Step 3 waits until someone hits the one-decision limit.
+
+## Coming from Arena (2026-11-27, issue #88, step 1)
+
+- `docs/from-arena.md`: Arena's words, Basic Process and data modules, Advanced Process and Transfer, and reports, each mapped to SimuLancer or marked *Not yet*, plus the gaps a migrating modeler hits first (logic modules and global variables, non-accumulating conveyors, custom statistics, VA/NVA and costs, file I/O) and how to move a model over (rebuild, then compare intervals).
+- Only Arena so far; the other tools follow the same table once Arena's page has been read by someone who uses it. Steps 2 to 4 (vocabulary setting, report categories, importers) wait on that.
 
 ## Non-accumulating conveyors (2026-11-27, issue #103, first part)
 
