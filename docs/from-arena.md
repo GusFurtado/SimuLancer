@@ -64,8 +64,8 @@ SimuLancer doesn't imitate Arena's look, and it can't open `.doe` files. A model
 | Resource: utilization, number busy | *busy* per resource, and *busy*, *blocked*, *failed*, *idle* per server; *waiting for resources* per server |
 | Half-widths | Every result has its 95% interval, as in Arena's replication reports |
 | Output Analyzer, Process Analyzer | Scenarios and paired comparisons on common random numbers, in the CLI (`compare`) and on the Simulation page |
-| Input Analyzer | Not yet (see [#96](https://github.com/GusFurtado/SimuLancer/issues/96)) |
-| OptQuest | Not yet (see [#99](https://github.com/GusFurtado/SimuLancer/issues/99)) |
+| Input Analyzer | `simulancer fit` and *Fit from data…* on the Modeling page: fits the usual distributions to a column of data and ranks them (Kolmogorov-Smirnov), or uses the data as they are with `empirical(...)`. See [Using observed data](models.md#using-observed-data) |
+| OptQuest | **Try every value** on the Simulation page runs every value of one decision (up to 12) and says which does best. See [Decisions on the Simulation page](scenarios.md#decisions-on-the-simulation-page). No search over several decisions at once |
 
 ## What SimuLancer lacks
 
