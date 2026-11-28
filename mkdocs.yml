@@ -64,6 +64,7 @@ nav:
       - Comparing scenarios: methods/comparisons.md
       - Validating the engine: methods/validation.md
       - Validating your model: methods/model-validation.md
+      - Performance: performance.md
   - Reference:
       - Command line: cli.md
       - HTTP API: api.md
