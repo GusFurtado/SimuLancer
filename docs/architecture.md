@@ -48,14 +48,17 @@ The binary: the command line, the server and everything around a run.
 
 | Module | What it does |
 |---|---|
-| `main` | The commands: `validate`, `run`, `compare`, `serve`. |
+| `main` | The commands: `validate`, `run`, `compare`, `test`, `fit`, `serve`. |
 | `runner` | Runs a model's experiment into a results folder; shared by `run` and the server. |
 | `measures` | Turns replication results into named measures with units (throughput, busy, waiting time...). |
 | `output`, `report.html`, `report` | The result files, the self-contained HTML report (a template with the results embedded as JSON) and the terminal tables. |
 | `warmup`, `precision` | The warm-up check (Welch, MSER) and the replications check. |
+| `expect`, `observed` | A model's expected results (checked on every run, and by `test`), and the comparison with what the real system did. |
+| `fit` | Reads a column of observed durations and ranks fitted distributions (`fit` and the Modeling page's *Fit from data*). |
 | `compare`, `plain` | Paired comparisons on common random numbers, and the same in plain language for the Simulation page. |
 | `projects`, `scenarios`, `decisions` | Projects as git repositories (save = commit, publish = tag), managers' scenarios, and what a project exposes to them. |
 | `server` | The HTTP API (axum) and the web pages, with the queue of runs. |
+| `roles` | Modelers and deciders, from a header the reverse proxy sets. |
 | `web/` | The pages: plain HTML, CSS and JavaScript, compiled into the binary. No build step, no npm, nothing loaded from the internet. |
 
 ## On disk

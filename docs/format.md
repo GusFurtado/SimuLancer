@@ -58,12 +58,14 @@ argument     = value | parameter, ":", value ;     (* positional, then named *)
 | `lognormal` | `mean`, `sd` (times: of the distribution itself) |
 | `weibull` | `shape` (number), `scale` (time) |
 | `gamma` | `shape` (number), `scale` (time); mean = shape × scale |
+| `empirical` | two or more observed values (times), in any order; up to 10,000 |
+| `discrete` | values, each with a percentage (`2 min: 30%`, adding up to 100%), a weight (`2 min: 3`) or nothing (equally likely) |
 
 All parameters are positive (`min` and `constant` may be zero). Inside a [formula](#formulas), a distribution whose arguments have no units draws plain numbers.
 
 ### Counts
 
-A whole number of parts, from 1 to 100,000: `20`, or `{ min: 20, max: 30 }` (each value equally likely).
+A whole number of parts, from 1 to 100,000: `20`, `{ min: 20, max: 30 }` (each value equally likely), or `"discrete(10: 20%, 20: 80%)"`.
 
 ### Formulas
 
@@ -99,6 +101,8 @@ Each formula has a kind: a time, a plain number or a condition. Kinds are checke
 | `servers`, `conveyors`, `queues`, `transports`, `vehicles`, `lines`, `sinks`, `resources`, `schedules` | no | maps of name → object |
 | `experiment` | yes | `replications` (≥ 1), `run_length` (> 0), `seed`; optional `warmup`, `precision` |
 | `outputs` | no | `event_log`, `summary`, `throughput_per` |
+| `expect` | no | expected results: `object`, `measure`, `at_least` and/or `at_most`, optional `check` |
+| `observed` | no | what the real system did: `object`, `measure`, `value` or `values`, optional `source`, `close_within` |
 
 Each object's keys are in [Model files](models.md). Beyond the keys, a model is valid only if:
 
