@@ -94,8 +94,8 @@ The biggest difference is where parts wait:
 | Warm-up period | `warmup`; the **Warm-up check** says whether it's long enough and suggests one |
 | **SMORE** plots | Each result's 95% interval in the report, and comparisons that say in words what changed. No box-and-percentile plot per scenario |
 | **Subset selection**, the KN add-in, **OptQuest** | **Try every value** on the Simulation page runs every value of one decision (up to 12) on common random numbers and says which does best, with intervals adjusted for the multiple comparisons ([Decisions on the Simulation page](scenarios.md#decisions-on-the-simulation-page)). No search over several decisions at once, and no KN |
-| **Pivot grid** | `summary.json` (every measure with its interval) and `replications.csv` (one row per replication and measure), for a spreadsheet, pandas or R |
-| Logs and the trace | The event log (`outputs.event_log: jsonl`, replication 1), which the animation replays |
+| **Pivot grid** | `summary.json` (every measure with its interval) and `replications.csv` or `replications.parquet` (one row per replication and measure), for a spreadsheet, pandas, R or DuckDB |
+| Logs and the trace | The event log (`outputs.event_log: jsonl` or `parquet`, replication 1); the animation replays the JSON Lines one |
 | Reports and dashboards | The run's report and the Simulation page |
 | 3D animation | 2D animation of the event log |
 | Gantt charts, planning and scheduling | None: SimuLancer is for design decisions, not for daily schedules |
