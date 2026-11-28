@@ -38,15 +38,16 @@ theme:
 
 nav:
   - Home: index.md
-  - Why open source: why.md
+  - Why open source:
+      - why/index.md
+      - Switching from Arena: why/arena.md
+      - Switching from Simio: why/simio.md
   - Getting started: getting-started.md
   - Tutorial: tutorial.md
   - Guide:
       - Model files: models.md
       - Scenarios: scenarios.md
       - Results: results.md
-      - Coming from Arena: from-arena.md
-      - Coming from Simio: from-simio.md
   - Modeling guides:
       - guides/index.md
       - Breakdowns and repairs: guides/failures.md
