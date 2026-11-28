@@ -354,6 +354,11 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 - Not done (step 3): several decisions at once, designs of experiments, search.
 - The 12-scenario cap stays (the user, 2026-11-28: "12 parece um limite bem generoso"). Step 3 waits until someone hits the one-decision limit.
 
+## Coming from Arena (2026-11-27, issue #88, step 1)
+
+- `docs/from-arena.md`: Arena's words, Basic Process and data modules, Advanced Process and Transfer, and reports, each mapped to SimuLancer or marked *Not yet*, plus the gaps a migrating modeler hits first (logic modules and global variables, non-accumulating conveyors, custom statistics, VA/NVA and costs, file I/O) and how to move a model over (rebuild, then compare intervals).
+- Only Arena so far; the other tools follow the same table once Arena's page has been read by someone who uses it. Steps 2 to 4 (vocabulary setting, report categories, importers) wait on that.
+
 ## Packaging and deployment (implemented 2026-10-09)
 
 - **Static binary** for `x86_64-unknown-linux-musl`, 5.7 MB stripped (release profile: `strip`, thin LTO). Release archives (binary, examples, docs, deploy files, SHA-256) are 2.2 MB.

@@ -45,6 +45,7 @@ nav:
       - Model files: models.md
       - Scenarios: scenarios.md
       - Results: results.md
+      - Coming from Arena: from-arena.md
   - Modeling guides:
       - guides/index.md
       - Breakdowns and repairs: guides/failures.md
