@@ -76,6 +76,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          # Only the binaries: the image job's build record is an artifact too,
+          # and downloading it fails (v0.2.0's release had to be made by hand).
+          pattern: "*-{linux,windows,macos}"
           merge-multiple: true
       - name: Create the release
         env:
@@ -95,6 +98,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - uses: docker/build-push-action@v6
+        env:
+          # No build record artifact; the release job downloads every artifact
+          # named after a platform.
+          DOCKER_BUILD_RECORD_UPLOAD: false
         with:
           context: .
           push: true
