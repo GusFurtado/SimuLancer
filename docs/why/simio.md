@@ -36,7 +36,7 @@ A typical team: three engineers who build models, and fifteen managers and analy
 | Item | Simio | SimuLancer |
 |---|---|---|
 | Licenses for 3 modelers | 54,000 to 180,000 (3 seats × 6,000 to 20,000 × 3 years) | 0 |
-| People who only use the results | A higher edition or Simio's cloud portal, on request; or reports and slides from the modelers | 0: a browser, on the [Simulation page](../scenarios.md#decisions-on-the-simulation-page) |
+| People who only use the results | Reports and slides from the modelers, or more seats | 0: a browser, on the [Simulation page](../scenarios.md#decisions-on-the-simulation-page) |
 | Computers | 3 Windows workstations, about 4,500 to 9,000 (more on Macs: a virtual machine and a Windows license each) | One small server or VM for everyone, about 0 to 2,000 (or an existing one) |
 | Training | Courses from Simio or partners, about 1,500 per person | The docs, the [tutorial](../tutorial.md) and the templates |
 | Running more replications at once | Limited by the workstation and the edition | Every core of the server, at no cost |
@@ -55,8 +55,8 @@ The training figure is AnyLogic's published price for a public course, used as a
 - **Project files only Simio opens.** You can't read a model outside Simio, compare two versions as text or review a change before it's used.
 - **Logic in processes and C#.** Anything the objects don't do is built with Simio's processes, or in C# against Simio's API. The processes are a skill that works only in Simio.
 - **3D first.** Every model is laid out in a 3D facility view. It sells well, but it takes time to build, needs a capable machine, and can make a model look more certain than its statistics are (see [section 8](index.md#8-animation-used-as-a-substitute-for-rigor) of Why open source).
-- **Paying for each step up.** Distributing models, running them in the cloud and scheduling are in higher editions or separate products, each priced on request.
-- **Statistics partly left to the modeler.** Simio's experiments give intervals, SMORE plots and replications needed, but nothing checks the warm-up, and a comparison doesn't come in words.
+- **Paying for each step up.** Planning and scheduling are in the RPS edition, above the modeling editions, priced on request.
+- **Statistics partly left to the modeler.** Simio's experiments give intervals, SMORE plots and replications needed, but nothing checks whether the warm-up is long enough, and a comparison doesn't come in words.
 - **Lock-in.** Models, processes and skills work only in Simio, and even student models don't carry over to a commercial edition.
 
 ## What changes with SimuLancer
@@ -67,7 +67,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 | Windows workstation per modeler | One Linux server (or Docker image) for everyone; Windows and macOS builds too |
 | Simio project files | YAML text, reviewed and versioned in git like code |
 | Processes, C# | No scripting language: the model is data, plus a small formula language |
-| Results reach managers through a higher edition, the portal or reports | Managers open the Simulation page, set the decisions and compare scenarios themselves, in plain language |
+| Results reach managers as reports, or each needs a seat | Managers open the Simulation page, set the decisions and compare scenarios themselves, in plain language |
 | Experiments with controls and responses | Decisions on the Simulation page; key results with a precision check; warm-up check on every run |
 | Responses with bounds | Expected results in the model, checked by `simulancer test` in CI |
 | OptQuest, KN, subset selection | **Try every value**, for one decision at a time |
