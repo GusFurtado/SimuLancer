@@ -359,6 +359,13 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 - `docs/from-arena.md`: Arena's words, Basic Process and data modules, Advanced Process and Transfer, and reports, each mapped to SimuLancer or marked *Not yet*, plus the gaps a migrating modeler hits first (logic modules and global variables, non-accumulating conveyors, custom statistics, VA/NVA and costs, file I/O) and how to move a model over (rebuild, then compare intervals).
 - Only Arena so far; the other tools follow the same table once Arena's page has been read by someone who uses it. Steps 2 to 4 (vocabulary setting, report categories, importers) wait on that.
 
+## Non-accumulating conveyors (2026-11-27, issue #103, first part)
+
+- `type: non_accumulating` on a conveyor (the key already existed with `accumulating` as its only value). When the head reaches the end, the belt's `stopped_at` is set; positions are computed as if time stopped there (parts put on since don't move), and when the head leaves, every part's baseline moves to now and the belt runs again. If the next object takes the head at once, nothing changes.
+- The event log header says `accumulating` per conveyor, and the animation's replay mirrors the rule (`stoppedAt` set on `reached_end`, cleared when the head leaves); a replay fixture checks exact positions while moving, stopped with its gaps, and moving again.
+- Engine tests check the hand-worked times on a deterministic belt for both kinds. The pinned results don't move: the accumulating path's arithmetic is unchanged.
+- The escape hatch for logic stays open; see the comment on the issue.
+
 ## Benchmark, and sampling only what changed (2026-11-27, issue #100)
 
 - `bench/bench.py` (Python, stdlib only): K parallel lines of L stations with failures, one replication on one thread, timed with `wait4` for peak memory; cases for objects (100, 1,000, 10,000), parts in the system, run length and the event log. Results in `docs/performance.md`.

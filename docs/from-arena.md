@@ -49,7 +49,7 @@ SimuLancer doesn't imitate Arena's look, and it can't open `.doe` files. A model
 |---|---|---|
 | Station, Route | Conveyors, queues and transports between objects | Each connection says how parts get to the next object |
 | Conveyor (accumulating) | Conveyor | Length, speed and spacing; parts queue at the end |
-| Conveyor (non-accumulating) | Not yet | Tracked in [#103](https://github.com/GusFurtado/SimuLancer/issues/103) |
+| Conveyor (non-accumulating) | Conveyor with `type: non_accumulating` | The whole belt stops while the part at its end can't leave |
 | Transporter | Vehicles and transports | A fleet with count, speed, load and unload times; distances per transport |
 | Hold, Signal, Match, Search, Pickup, Dropoff | Not yet | Some cases fit an assembly (Match) or a resource carried by parts (Hold until a card is free) |
 | Expression, Variable | Formulas on attributes | No global state |
@@ -72,7 +72,6 @@ SimuLancer doesn't imitate Arena's look, and it can't open `.doe` files. A model
 Compared with Arena, these are the gaps a migrating modeler is most likely to hit:
 
 - **Logic modules** (Hold, Signal, Search, Match) and **global variables**. SimuLancer's logic is attributes, formulas and routing rules; models that coordinate entities through signals don't fit yet. Whether to add an escape hatch for such logic is open ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
-- **Non-accumulating conveyors** ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
 - **Custom statistics** (Record, Statistic): only the built-in measures are reported.
 - **Value-added/non-value-added time** and cost reports.
 - **Reading and writing files** during a run.
