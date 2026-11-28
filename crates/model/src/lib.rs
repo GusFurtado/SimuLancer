@@ -38,6 +38,53 @@ pub struct Model {
     pub words: Words,
     pub spec: Spec,
     pub outputs: Outputs,
+    /// What the results should be (`expect:`), checked after a run.
+    pub expectations: Vec<Expectation>,
+    /// What the real system did (`observed:`), compared after a run.
+    pub observations: Vec<Observation>,
+}
+
+/// Values of a measure observed in the real system, one per period (a week,
+/// a month...), to compare with the model's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Observation {
+    pub label: Option<String>,
+    pub object: String,
+    pub measure: String,
+    pub values: Vec<Bound>,
+    /// Where the values come from, for people.
+    pub source: Option<String>,
+    /// How far from the model (a share of its mean) still counts as close.
+    pub close_within: Option<f64>,
+    pub line: Option<u64>,
+}
+
+/// One expected result: a measure of an object, and the range its mean (or
+/// its whole confidence interval) should stay in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Expectation {
+    pub label: Option<String>,
+    pub object: String,
+    pub measure: String,
+    pub at_least: Option<Bound>,
+    pub at_most: Option<Bound>,
+    /// The whole 95% interval must be in range, not only the mean.
+    pub whole_interval: bool,
+    /// Where it is in the file.
+    pub line: Option<u64>,
+}
+
+/// A limit as written, with the readings it allows; which one applies
+/// depends on the measure's unit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bound {
+    pub text: String,
+    /// A plain number (counts, parts, throughput).
+    pub number: Option<f64>,
+    /// A time, in seconds (a plain number is in the model's time unit).
+    pub seconds: Option<f64>,
+    /// A percentage, as a share: `85%` is 0.85.
+    pub share: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]

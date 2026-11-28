@@ -53,7 +53,7 @@ The biggest difference is where parts wait:
 | **Connector** | Queue | No travel time |
 | **Path**, **TimePath** | Conveyor, or a transport | A conveyor's length and speed give the travel time, and its spacing limits how many parts fit |
 | **Conveyor** (accumulating) | Conveyor | Length, speed and spacing; parts queue at the end |
-| **Conveyor** (not accumulating) | Not yet | Tracked in [#103](https://github.com/GusFurtado/SimuLancer/issues/103) |
+| **Conveyor** (not accumulating) | Conveyor with `type: non_accumulating` | The whole belt stops while the part at its end can't leave |
 | Link selection weights | `output: { rule: probability, weights }` | |
 | Selection weights that are conditions | `output: { rule: by_condition, routes }` | Conditions on attributes, the part type and `now` |
 | Destination from a node list, cyclic | `output: { rule: round_robin }` | |
@@ -79,7 +79,7 @@ The biggest difference is where parts wait:
 | **Elements**: material (bill of materials) | An assembly's kit (`assembles`); restocking a queue from a source (`restocks`, `reorder_point`) |
 | **Elements**: tally, state and output statistics | Built-in results only; there's no custom statistic yet |
 | **Elements**: timer, monitor | None |
-| **Input parameters** (sample size error, response sensitivity) | Not yet ([#96](https://github.com/GusFurtado/SimuLancer/issues/96) covers fitting distributions to data) |
+| **Input parameters** (sample size error, response sensitivity) | Fitting a distribution to data: `simulancer fit` and *Fit from data…* on the Modeling page, or the data as they are with `empirical(...)` ([Using observed data](models.md#using-observed-data)). Sample size error and response sensitivity: not yet |
 | Your own objects (subclassed or built from processes) | None: models use the built-in objects; the [templates](getting-started.md) are the starting points |
 
 ## Experiments and results
@@ -89,11 +89,11 @@ The biggest difference is where parts wait:
 | Experiment **controls** | Decisions: a number with limits, or named options, set per scenario on the Simulation page |
 | Experiment **scenarios** | Scenarios, compared in pairs on common random numbers, in the CLI (`compare`) and on the Simulation page |
 | **Responses** | Every object reports its measures; the project's key results are the ones the pages and checks look at first |
-| Responses with lower and upper bounds | Not yet ([#94](https://github.com/GusFurtado/SimuLancer/issues/94)) |
+| Responses with lower and upper bounds | Expected results (`expect:` with `at_least` and `at_most`), checked on every run and by `simulancer test`, which fails when one isn't met ([Expected results](models.md#expected-results-expect)) |
 | Replications required, confidence level | `replications`, at 95%. The **Replications check** says how many would make the key results as precise as `precision` asks |
 | Warm-up period | `warmup`; the **Warm-up check** says whether it's long enough and suggests one |
 | **SMORE** plots | Each result's 95% interval in the report, and comparisons that say in words what changed. No box-and-percentile plot per scenario |
-| **Subset selection**, the KN add-in, **OptQuest** | Not yet ([#99](https://github.com/GusFurtado/SimuLancer/issues/99)) |
+| **Subset selection**, the KN add-in, **OptQuest** | **Try every value** on the Simulation page runs every value of one decision (up to 12) on common random numbers and says which does best, with intervals adjusted for the multiple comparisons ([Decisions on the Simulation page](scenarios.md#decisions-on-the-simulation-page)). No search over several decisions at once, and no KN |
 | **Pivot grid** | `summary.json` (every measure with its interval) and `replications.csv` (one row per replication and measure), for a spreadsheet, pandas or R |
 | Logs and the trace | The event log (`outputs.event_log: jsonl`, replication 1), which the animation replays |
 | Reports and dashboards | The run's report and the Simulation page |
@@ -108,11 +108,10 @@ Compared with Simio, these are the gaps a migrating modeler is most likely to hi
 - **Data tables** and binding them to spreadsheets or databases ([#102](https://github.com/GusFurtado/SimuLancer/issues/102)).
 - **Your own objects:** there's no way to build a new kind of object.
 - **Workers that move**, and task sequences on a server.
-- **Non-accumulating conveyors** ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
 - **Schedules with capacity values** (only on or off), schedules and failures for vehicles, and count-based failures.
 - **Custom statistics** (tally, state and output statistics).
-- **Input analysis:** input parameters, fitting distributions to data ([#96](https://github.com/GusFurtado/SimuLancer/issues/96)), and how much the inputs' sample size adds to the results' uncertainty.
-- **Optimization and selection:** OptQuest, KN, subset selection ([#99](https://github.com/GusFurtado/SimuLancer/issues/99)).
+- **Input analysis** beyond fitting: input parameters, and how much the inputs' sample size adds to the results' uncertainty.
+- **Optimization and selection** over several decisions at once: OptQuest, KN ([#99](https://github.com/GusFurtado/SimuLancer/issues/99)).
 - **3D**, Gantt charts and planning.
 
 Where SimuLancer goes further than Simio out of the box:
