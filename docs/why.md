@@ -114,7 +114,7 @@ Be clear about what you give up:
 | No real version control | Projects are git repositories: on the Modeling page, **Save version** commits with a message about what changed and **Publish** tags it; the Simulation page only shows published versions. | done |
 | Huge files, multiplied by copies | A model is a few kilobytes of text (the templates are 1.4 to 2.5 KB), and each saved version is a git commit that stores only what changed: 100 saved versions of the warehouse model take 37 KB once packed, and there's one current file. Run results are kept apart from the project and can be recreated from the model and the seed. Each run can be deleted from *Recent runs*. | done |
 | Logic is scattered | The whole model is one readable file; `validate` shows everything the engine understood. | done |
-| No automated testing | The engine is [validated against queueing theory](methods/validation.md) on every build; models and scenarios can be checked in CI with `validate`. A model's own expected results ("throughput between 55 and 62 per hour") can't be checked yet. | partial |
+| No automated testing | The engine is [validated against queueing theory](methods/validation.md) on every build. A model states its [expected results](models.md#expected-results-expect) ("throughput at least 54 per hour"), and `simulancer test` fails in CI when a change breaks one; `validate` checks models and scenarios without running them. | done |
 | Hard to automate | A headless [command line](cli.md) and the [HTTP API](api.md); a Python parameter sweep is in the API docs. | done |
 | Results depend on the software version | Its own random number generator and distributions, so the same seed gives the same results; time is kept in integers. Every example's results are [pinned](methods/validation.md#same-seed-same-numbers) and checked exactly on every build, so a new version can't move a number without the release notes saying so. | done |
 | Models die with the license | No license to expire. | done |
@@ -152,7 +152,7 @@ Be clear about what you give up:
 |---|---|---|
 | Clumsy data input | Models are YAML (easy to generate) and scenarios are change sets sent through the API. No database connectors yet. | partial |
 | Rigid output formats | A JSON summary, long-format CSV, a JSON Lines event log and a self-contained HTML report. See [Results](results.md). | done |
-| Weak input modeling | Seven distributions, including Weibull and gamma, and arrival rates by time of day. No distribution fitting yet. | partial |
+| Weak input modeling | Nine distributions, including Weibull, gamma, empirical (from observed values) and discrete, and arrival rates by time of day. `simulancer fit` suggests a distribution for a column of observed times. The Modeling page fits a CSV file too (**Fit from data…**). No trace-driven arrivals or data files read by the model yet. | partial |
 | Disconnected from modern data tools | CSV and JSON open in pandas or R directly. No Parquet or Python package yet. | partial |
 
 ## 7. Statistics and methodology
@@ -173,7 +173,7 @@ Be clear about what you give up:
 | Confidence intervals are an afterthought | Every measure, in every output, has its interval. | done |
 | Comparing scenarios is unsound | Paired comparison on [common random numbers](methods/comparisons.md): an interval on the difference and a verdict. The Simulation page says it in words: *"Lead time: 9.10 min → 7.24 min, down 20% (between 18% and 23%) · better"*. | done |
 | Optimization is a black box | No optimizer yet; parameter sweeps through the API. | open |
-| Validation is skipped | The engine itself is [validated against queueing theory](methods/validation.md). Nothing yet helps validate a user's model against real data. | partial |
+| Validation is skipped | The engine itself is [validated against queueing theory](methods/validation.md). A model records what the real system did (`observed:`), and every run compares it with the model's results and says *consistent*, *close* or *off*, with the method explained in [Validating your model](methods/model-validation.md). | done |
 | Verification is hard | Readable models, a per-part event log, and a replay that reproduces the engine exactly. | done |
 
 ## 8. Animation used as a substitute for rigor
@@ -246,7 +246,7 @@ Be clear about what you give up:
 
 | Problem | Answer | Status |
 |---|---|---|
-| Not built for teams | Separate pages for building (Modeling: build, save, publish) and deciding (Simulation: published versions only), plus the API for scripts and other programs. Concurrent editing and roles come later. | partial |
+| Not built for teams | Separate pages for building (Modeling: build, save, publish) and deciding (Simulation: published versions only), plus the API for scripts and other programs. With the proxy's groups, [roles](deploy.md#roles-modelers-and-deciders) keep people who decide out of the Modeling page and away from every change to a model. Concurrent editing comes later. | partial |
 | Hard to share with stakeholders | Anyone with the link opens the Simulation page, builds [scenarios](scenarios.md) from the decisions the model offers (options and bounded numbers, so they can't break the model) and reads comparisons in plain language. Exporting a comparison for a meeting is planned. | partial |
 | Hard to put into production | The server and API are the product: a static binary or a Docker image, health checks and [deployment docs](deploy.md). Webhooks are planned. | partial |
 
@@ -291,7 +291,7 @@ Use these to judge any tool, open-source or commercial. SimuLancer's answers are
 | Does the workflow make replications, warm-up and confidence intervals the default? | Yes |
 | Can I get raw event logs out in an open format? | Yes: JSON Lines and CSV (no Parquet yet) |
 | Will my models still run in 10 years if the vendor disappears? | The source is open, so anyone can keep building it |
-| Can I write automated tests for model logic? | Partly: `validate` in CI, and runs are exactly reproducible from the seed |
+| Can I write automated tests for model logic? | Yes: expected results in the model, checked by `simulancer test` in CI, and runs exactly reproducible from the seed |
 | Is the tool helping me do correct analysis, or just a convincing demo? | Judge for yourself: every result carries its interval, and "no clear difference" is a valid answer |
 
 **Status** in the tables above: *done* (built and tested), *partial* (part of it is built), *planned* (designed, not built yet), *open* (not addressed yet). They're kept up to date with every change; last updated 2026-11-27.
