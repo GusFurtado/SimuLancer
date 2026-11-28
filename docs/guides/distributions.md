@@ -15,7 +15,8 @@ Every random time in a model needs a distribution. The choice matters most where
 
 Plot the data before fitting anything: a histogram shows whether it's skewed, has two humps (two kinds of work mixed together) or has outliers that are really errors. Then:
 
-- **Fit the distribution's parameters to the data:** for a lognormal, its mean and standard deviation; for a gamma, shape × scale is the mean and shape × scale² the variance; for an exponential, the mean.
+- **Fit the distribution's parameters to the data:** `simulancer fit times.csv --column cycle` (or *Fit from data…* next to a time field on the Modeling page) tries the usual distributions and ranks them by how close each is to the data. See [Distributions](../models.md#distributions). By hand: for a lognormal, its mean and standard deviation; for a gamma, shape × scale is the mean and shape × scale² the variance; for an exponential, the mean.
+- **No distribution fits?** `empirical(...)` uses the observed values as they are (`simulancer fit --empirical` writes it), and `discrete(...)` takes values with their shares, for counts and batch sizes.
 - **Check the tail:** a fitted distribution can draw values longer than anything observed. For process times that's usually realistic; for physical limits (a conveyor can't be faster than its speed), cut the range with `uniform` or `triangular` instead.
 - **Mixed causes, separate distributions.** Two products with different times are two part types with a time each (`process_time: { frame: ..., wheel: ... }`), not one wide distribution.
 
