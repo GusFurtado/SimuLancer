@@ -454,7 +454,7 @@ function runResults(container, run, view, onView) {
     class: view === name ? "primary" : null, title,
     onclick: () => { stopAnimation(); onView(name); },
   }, label);
-  const downloads = ["summary.json", "replications.csv", "events.jsonl", "layout.json", "model.yaml"]
+  const downloads = ["summary.json", "replications.csv", "replications.parquet", "events.jsonl", "events.parquet", "layout.json", "model.yaml"]
     .filter(f => run.files.includes(f))
     .map(f => el("a", { href: file(f), download: f }, f));
   const body = el("div");
@@ -470,7 +470,9 @@ function runResults(container, run, view, onView) {
   } else if (view === "animation" && !run.files.includes("events.jsonl")) {
     body.append(el("div", { class: "card note", id: "no-animation" },
       el("h3", { style: "margin-top: 0" }, "Nothing to animate in this run"),
-      el("p", {}, "The animation replays what happened in the first replication, and this model doesn't record it."),
+      el("p", {}, run.files.includes("events.parquet")
+        ? "The animation replays what happened in the first replication. This run saved those events for analysis (events.parquet), but the animation needs its own log."
+        : "The animation replays what happened in the first replication, and this model doesn't record it."),
       el("p", {}, "To turn it on, open the project's Modeling page, check “Record an animation” under Definitions → Experiment, and run again. (In the model file it's ", el("code", {}, "outputs: { event_log: jsonl }"), ".)")));
   } else {
     startAnimation(body, run);
@@ -602,6 +604,12 @@ class Replay {
       case "shift_ended": this.servers[e.server].off = true; break;
       case "shift_started": this.servers[e.server].off = false; break;
       case "exited": this.leave(e.part, e.sink, e.t); this.exited++; this.types.delete(e.part); this.slots.delete(e.part); break;
+      case "reached_end": {
+        // A non-accumulating belt stops until its head leaves.
+        const c = this.conveyors[e.conveyor];
+        if (c && c.accumulating === false) c.stoppedAt = e.t;
+        break;
+      }
     }
   }
 
@@ -613,15 +621,18 @@ class Replay {
         const positions = this.positions(c, t);
         c.belt.forEach((item, i) => { item.pos = positions[i]; item.since = t; });
         c.belt.splice(at, 1);
+        c.stoppedAt = null;
         return;
       }
     }
   }
 
   positions(c, t) {
+    // A stopped non-accumulating belt hasn't moved since it stopped.
+    const until = c.stoppedAt != null ? Math.min(c.stoppedAt, t) : t;
     let limit = c.length;
     return c.belt.map(item => {
-      const pos = Math.min(item.pos + c.speed * (t - item.since), limit);
+      const pos = Math.min(item.pos + c.speed * Math.max(0, until - item.since), limit);
       limit = pos - c.spacing;
       return pos;
     });

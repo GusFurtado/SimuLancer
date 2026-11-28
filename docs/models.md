@@ -30,7 +30,7 @@ outputs:    { ... }   # optional
 ## Names
 
 - **Allowed characters:** names use letters, digits, `_` and `-`, and start with a letter or `_`.
-- **Uniqueness:** sources, servers, conveyors, queues, sinks and resources share one namespace. Part types have their own.
+- **Uniqueness:** sources, servers, conveyors, queues, transports, vehicles, sinks and resources share one namespace. Part types, attributes, schedules and lines each have their own.
 
 ## What flows (`parts`)
 
@@ -261,7 +261,8 @@ conveyors:
   c1: { from: arrivals, to: mill, length: "12 m", speed: "0.5 m/s", spacing: "0.5 m" }
 ```
 
-- **Accumulating:** parts queue up at the end when the next object can't take them.
+- **Accumulating** (the default): parts queue up at the end when the next object can't take them, closing the gaps between them.
+- **Non-accumulating:** with `type: non_accumulating`, the whole belt stops while the part at its end can't leave, and starts again, all parts together, when it does. The gaps between parts stay while it's stopped; parts can still be put on at its entrance (they wait there), one spacing behind the last. Use it for chain and slat conveyors, and lines where parts must keep their pitch.
 - **Capacity:** a conveyor holds `floor(length / spacing)` parts.
 
 ## Queues
@@ -397,11 +398,12 @@ Each replication uses its own random streams, named after the objects that draw 
 
 ```yaml
 outputs:
-  event_log: jsonl       # write events.jsonl (replication 1) for the animation
+  event_log: jsonl       # events.jsonl (replication 1) for the animation; parquet for analysis; or [jsonl, parquet]
   summary: [throughput, time_in_system, server_states, conveyor_occupancy, source_blocked_time]
   throughput_per: two_shifts   # hour (default), day, week, or a schedule's name
 ```
 
+- `event_log` writes every event of one replication (the first, or `simulancer run --log-replication`): `jsonl` is what the animation replays, `parquet` is the same events in a file about a tenth of the size, for pandas, R or DuckDB, and `[jsonl, parquet]` writes both. None by default. See [The event log](results.md#the-event-log).
 - `summary` lists which measures to report; all of them by default.
 - `throughput_per` sets what every throughput is counted per. `hour`, `day` and `week` are calendar time: a line that works 80 hours a week and ships 1,900 machines a week reports 11.3 /h. A schedule's name counts per hour of that schedule's working time instead: the same line reports 23.8 /working h with `throughput_per: two_shifts`.
 

@@ -127,7 +127,7 @@
   - `summary.json`: one entry per measure with n, mean, half-width, sd, min and max, in standard units with an explicit `unit` field (`s`, `fraction`, `parts`, `parts/h`, `count`).
   - `replications.csv`: long format, one row per replication × measure. Raw values for spreadsheets, pandas or R.
   - `events.jsonl`: only when the model sets `outputs.event_log: jsonl`, and for one replication (`--log-replication`, default 1). The whole run is included, warm-up too.
-- **Event log format, decided: JSON Lines** (`simulancer-events/0.1`). The first line is a header with the model structure the viewer needs (conveyor ends, length, speed, spacing and capacity; server capacity and failure names). Then one event per line, with `t` in seconds written exactly to the µs, and objects referred to by name. Size: about 6 MB / 88k lines for 128 h of the conveyor line. Parquet can come later if size becomes a problem.
+- **Event log format, decided: JSON Lines** (`simulancer-events/0.1`). The first line is a header with the model structure the viewer needs (conveyor ends, length, speed, spacing and capacity; server capacity and failure names). Then one event per line, with `t` in seconds written exactly to the µs, and objects referred to by name. Size: about 6 MB / 88k lines for 128 h of the conveyor line. Parquet can come later if size becomes a problem (it came on 2026-11-28; see "Parquet output").
 - Display units are chosen per measure by the table (fractions → %, durations → s/min/h by magnitude). Files always use standard units.
 
 ## Pinned results and format versions (2026-11-27, issue #93)
@@ -332,6 +332,61 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 - Deciders: every GET except `/modeling`; scenarios (create, update, delete), comparisons, and runs of a published version without changes (checked in `start_run`, since it needs the body). Everything else answers 403, by an axum middleware that also puts the `Role` in the request's extensions. `GET /api/v1/me` tells the pages, which hide unpublished projects, the ⋯ menu, new project, archived projects and the Modeling links.
 - Trust: the header is only safe if the proxy always overwrites it and the server is only reachable through the proxy; `deploy.md` says so in bold.
 - Path rules in the proxy (the other option in the issue) were left out: fragile, and the pages would still show buttons that fail.
+
+## Modeling guides (2026-11-27, issue #104)
+
+- `docs/guides/`: one page per pattern (failures, shifts, shared resources, rework, restocking, vehicles, priorities), plus choosing distributions, the templates and a checklist. Each pattern page has one complete model; `crates/cli/tests/docs.rs` loads every YAML block in `docs/guides/` that starts a model file, so the guides can't drift from the format (it caught two invalid examples while they were written).
+- The templates get one page with a table, not a page each: their own READMEs already explain each model; the page points to them by pattern.
+- Not yet in the guides (on other branches when written): expected results, observed values, empirical distributions and `fit`. Add them to the checklist and the distributions page when those merge.
+
+## Lowering the bus factor (2026-11-27, issue #101)
+
+- `CONTRIBUTING.md` (build, the tests that matter, pull requests, dependencies policy, the format policy, issues, license of contributions), `docs/architecture.md` (crates and modules, files on disk, reproducibility rules, where a change usually goes) and `docs/format.md` (versions, YAML rules, value/distribution/formula grammars, required keys, validity rules, the two semantics rules another implementation needs).
+- Issue templates for bugs and features (forms), with a link to the docs.
+- "Vendor survival risk" in why.md went from *done* to *partial*: the docs make it possible for someone else to continue, but there's still one maintainer.
+- Not done: a JSON Schema for the model format (planned in "YAML guardrails"), and labeling issues *good first issue* (none of the open ones is small enough yet).
+
+## Trying every value, and ranking (2026-11-27, issue #99, steps 1 and 2)
+
+- No new endpoint: a sweep is an ordinary comparison with one inline scenario per value (the existing limit of 12). The page builds them: every option of a choice; for a number, `step` if set, whole numbers when the limits are, else five evenly spaced values; the current value left out (it's the base); more than 12 thinned evenly.
+- Ranking (`rank.rs`), in every comparison with two scenarios or more, per result with a direction: the best mean against each other alternative on paired differences, Bonferroni-adjusted (each at 1 − 0.05/(k − 1)). Chosen over KN or other ranking-and-selection procedures because it needs no extra runs and is easy to explain in one sentence; it's conservative, and the page says "could be as good" rather than pick a winner it can't back. Ties and differences surely under 1% (1 point) are said as such.
+- With a ranking, the page's "does best" headline and the BEST tag come from it (only for a clear winner), replacing the per-scenario "clearly better than now" rule.
+- Not done (step 3): several decisions at once, designs of experiments, search.
+- The 12-scenario cap stays (the user, 2026-11-28: "12 parece um limite bem generoso"). Step 3 waits until someone hits the one-decision limit.
+
+## Coming from Arena (2026-11-27, issue #88, step 1)
+
+- `docs/from-arena.md`: Arena's words, Basic Process and data modules, Advanced Process and Transfer, and reports, each mapped to SimuLancer or marked *Not yet*, plus the gaps a migrating modeler hits first (logic modules and global variables, non-accumulating conveyors, custom statistics, VA/NVA and costs, file I/O) and how to move a model over (rebuild, then compare intervals).
+- Only Arena so far; the other tools follow the same table once Arena's page has been read by someone who uses it. Steps 2 to 4 (vocabulary setting, report categories, importers) wait on that.
+
+## Non-accumulating conveyors (2026-11-27, issue #103, first part)
+
+- `type: non_accumulating` on a conveyor (the key already existed with `accumulating` as its only value). When the head reaches the end, the belt's `stopped_at` is set; positions are computed as if time stopped there (parts put on since don't move), and when the head leaves, every part's baseline moves to now and the belt runs again. If the next object takes the head at once, nothing changes.
+- The event log header says `accumulating` per conveyor, and the animation's replay mirrors the rule (`stoppedAt` set on `reached_end`, cleared when the head leaves); a replay fixture checks exact positions while moving, stopped with its gaps, and moving again.
+- Engine tests check the hand-worked times on a deterministic belt for both kinds. The pinned results don't move: the accumulating path's arithmetic is unchanged.
+- The escape hatch for logic stays open; see the comment on the issue.
+
+## Benchmark, and sampling only what changed (2026-11-27, issue #100)
+
+- `bench/bench.py` (Python, stdlib only): K parallel lines of L stations with failures, one replication on one thread, timed with `wait4` for peak memory; cases for objects (100, 1,000, 10,000), parts in the system, run length and the event log. Results in `docs/performance.md`.
+- Its first run found the engine quadratic in model size: `sample_state` updated every server's and conveyor's time averages after every event. Now mutation points mark servers and conveyors (`mark_server`, `mark_conveyor`) and only those are sampled; everything at the start, at shift changes and at the end. Bit-identical (integer areas); a `debug_assertions` check in `sample_state` proves no unmarked object changed, over the whole test suite. 1,000 objects: 149 s → 5.6 s.
+- Left as is: 10,000 objects cost about 3× more per event than 1,000 (cache misses, a longer event list) and 281 MB, of which about 60 MB are the queues' wait histograms (12 KB each for waits up to an hour). Worth revisiting only for models of that size.
+
+## Coming from Simio (2026-11-28, issue #88)
+
+- `docs/from-simio.md`, written after `from-arena.md` (PR #124) because the user knows Simio better than Arena and can review it: Simio's words, Standard Library objects, links and nodes, data and definitions, experiments and results, each mapped to SimuLancer or marked *Not yet*, plus the gaps a migrating modeler hits first and how to move a model over.
+- The page opens with the main difference: Simio keeps waiting parts in objects' buffers, SimuLancer in the connections between objects.
+- Gaps it adds to Arena's: data tables, user-defined objects, workers that travel, task sequences, schedules with capacity values, count-based failures, input-parameter analysis.
+
+## Parquet output (2026-11-28, issue #102)
+
+- The user's pick among the options of #102 ("vamos começar pelo parquet, mantendo o app relativamente stand-alone"): Parquet first, before a Python package or database inputs.
+- **Every run writes `replications.parquet`** next to `replications.csv`: the same rows, typed (`replication` INT64, `value` DOUBLE, null where the CSV cell is empty), with `{"format": "simulancer-replications/0.1", "model": ...}` in the key-value metadata under `simulancer`. It's small, so there's no setting. The CSV stays: the server reads it back to restore runs.
+- **`outputs.event_log`** takes `none`, `jsonl`, `parquet` or `[jsonl, parquet]`. `events.parquet` has one row per event, its columns are the JSONL keys (nullable where an event type lacks them), and the JSONL header goes in the metadata under `simulancer`. Attribute values that aren't finite are null, as in the JSONL. The animation still reads only JSONL; the Modeling page has a second checkbox, "Save the events for analysis (Parquet)".
+- **Stand-alone:** the `parquet` crate with no default features plus `snap`, so no Arrow and no C code. It's about 29 crates, all pure Rust, and the binary grew by 0.8 MB (9.4 → 10.2 MB). Written through the column API in row groups of 262,144 rows, Snappy-compressed and dictionary-encoded, so repeated names cost almost nothing.
+- **Size and speed** (warehouse template, 35 days, one replication, release build): JSONL 38 MB, Parquet 3.2 MB (11.8× smaller); run time 0.29 s with JSONL, 0.32 s with Parquet, 0.18 s without a log. The row-group buffer adds about 34 MB of peak memory.
+- **Tests:** every template's run gives Parquet files equal to the text ones, row for row (`parquet_files_match_the_text_ones`), covering 17 event types. Files are byte-identical across thread counts. pyarrow, pandas and DuckDB read them (checked by hand).
+- `parquet` and `snap` are optimized in debug builds too, like the engine, so `cargo test` stays quick.
 
 ## Windows and macOS (2026-11-27, issue #98)
 

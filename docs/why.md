@@ -27,7 +27,7 @@ Two things stand out. First, the open-source tools aren't new: JaamSim and SimPy
 Be clear about what you give up:
 
 - **3D.** Most commercial tools animate in 3D. SimuLancer animates in 2D, on purpose (see [section 8](#8-animation-used-as-a-substitute-for-rigor)), but if a client needs a 3D walkthrough, it won't make one.
-- **Optimization.** Most commercial tools include an optimizer, often OptQuest. SimuLancer has none: you can sweep parameters through the [API](api.md).
+- **Optimization.** Most commercial tools include an optimizer, often OptQuest. SimuLancer tries every value of one decision and picks the best with honest statistics, but has no search over several decisions at once.
 - **Breadth.** Decades of libraries: material handling, pedestrians, fluids, agent-based and system dynamics models. SimuLancer covers the lines, cells, stores and service systems described in [Model files](models.md), and not yet the rest.
 - **Maturity and support.** Thousands of users, consultants, courses and support contracts. SimuLancer is in early development, and its model format can still change.
 
@@ -75,7 +75,7 @@ Be clear about what you give up:
 | Skills don't transfer | No proprietary scripting language: the model is data, plus a small, documented formula language for distributions. | done |
 | No migration path | The model is readable text and the engine is open, so it can be converted or reimplemented. Importers from other tools are being considered ([#88](https://github.com/GusFurtado/SimuLancer/issues/88)). | partial |
 | Consulting ecosystem | Models are readable enough that an organization can own them, with separate pages for building the model (Modeling) and for deciding with it (Simulation), so nobody depends on an outside expert to operate the tool. | partial |
-| Vendor survival risk | Open source: anyone can keep it alive. | done |
+| Vendor survival risk | Open source, and written to be picked up: a [contributor guide](https://github.com/GusFurtado/SimuLancer/blob/main/CONTRIBUTING.md), an [architecture](architecture.md) map, a [format specification](format.md) another program could implement, and design decisions recorded with their reasons. It still has one maintainer. | partial |
 
 ## 3. Old architecture
 
@@ -137,7 +137,7 @@ Be clear about what you give up:
 | Implicit default behavior | Tie-breaking, blocking and failure rules are documented; routing and merging rules are required whenever there's a choice. | done |
 | Too many overlapping features | One way to express each thing. | done |
 | Abstraction leaks, weak programming | A deliberately small model language, plus the API for anything beyond it; a scripting escape hatch is an open question. | partial |
-| Hard to model non-standard systems | Lines, cells, stores and service systems: failures, part types, shared resources, shifts, batches, assembly and splitting, restocking, vehicles, paced lines, attributes, priorities, conditional routing and customers who give up. Several of them are checked against exact results. Still missing: non-accumulating conveyors, and a scripting escape hatch. See [Model files](models.md). | partial |
+| Hard to model non-standard systems | Lines, cells, stores and service systems: failures, part types, shared resources, shifts, batches, assembly and splitting, restocking, vehicles, paced lines, attributes, priorities, conditional routing and customers who give up. Several of them are checked against exact results. Conveyors accumulate or not (the whole belt stops). Still missing: a scripting escape hatch. See [Model files](models.md). | partial |
 
 ## 6. Data integration
 
@@ -153,7 +153,7 @@ Be clear about what you give up:
 | Clumsy data input | Models are YAML (easy to generate) and scenarios are change sets sent through the API. No database connectors yet. | partial |
 | Rigid output formats | A JSON summary, long-format CSV, a JSON Lines event log and a self-contained HTML report. See [Results](results.md). | done |
 | Weak input modeling | Nine distributions, including Weibull, gamma, empirical (from observed values) and discrete, and arrival rates by time of day. `simulancer fit` suggests a distribution for a column of observed times. The Modeling page fits a CSV file too (**Fit from data…**). No trace-driven arrivals or data files read by the model yet. | partial |
-| Disconnected from modern data tools | CSV and JSON open in pandas or R directly. No Parquet or Python package yet. | partial |
+| Disconnected from modern data tools | Replication values and the event log come in Parquet as well as CSV and JSON, so pandas, R, DuckDB or Power BI read them directly. No Python package yet. | partial |
 
 ## 7. Statistics and methodology
 
@@ -172,7 +172,7 @@ Be clear about what you give up:
 | Warm-up and run length are guessed | Every report has a [warm-up check](methods/warmup.md) (Welch's method and the MSER rule), and `run` warns when the warm-up may be too short or the system never settles. Run length isn't checked yet. | partial |
 | Confidence intervals are an afterthought | Every measure, in every output, has its interval. | done |
 | Comparing scenarios is unsound | Paired comparison on [common random numbers](methods/comparisons.md): an interval on the difference and a verdict. The Simulation page says it in words: *"Lead time: 9.10 min → 7.24 min, down 20% (between 18% and 23%) · better"*. | done |
-| Optimization is a black box | No optimizer yet; parameter sweeps through the API. | open |
+| Optimization is a black box | **Try every value** on the Simulation page runs every option or value of a decision on common random numbers and says which does best, with Bonferroni-adjusted intervals so the choice accounts for the multiple comparisons, in words: "none clearly does best" is a possible answer. No search over several decisions at once yet. | partial |
 | Validation is skipped | The engine itself is [validated against queueing theory](methods/validation.md). A model records what the real system did (`observed:`), and every run compares it with the model's results and says *consistent*, *close* or *off*, with the method explained in [Validating your model](methods/model-validation.md). | done |
 | Verification is hard | Readable models, a per-part event log, and a replay that reproduces the engine exactly. | done |
 
@@ -219,8 +219,8 @@ Be clear about what you give up:
 
 | Problem | Answer | Status |
 |---|---|---|
-| Tool training replaces method training | These docs explain the [methods](methods/replications.md) (confidence intervals, warm-up, common random numbers) next to the tool, and the Simulation page explains in one paragraph why its comparisons are fair. | partial |
-| Weak documentation | The docs are public, live in the repository and are built on every change. Still thin on building models. | partial |
+| Tool training replaces method training | These docs explain the [methods](methods/replications.md) (confidence intervals, warm-up, common random numbers) next to the tool, the [guides](guides/index.md) explain why to model something one way rather than another, and the Simulation page explains in one paragraph why its comparisons are fair. | partial |
+| Weak documentation | The docs are public, live in the repository and are built on every change. Besides the reference, [modeling guides](guides/index.md) go pattern by pattern (failures, shifts, shared operators, rework, restocking, vehicles, priorities, distributions), each with a complete model that the tests load, and a [modeling checklist](guides/checklist.md). | done |
 | Hard to debug | Errors point to the exact line or form field, in plain language. | done |
 
 ## 11. Academia–industry pipeline
@@ -260,7 +260,7 @@ Be clear about what you give up:
 
 | Problem | Answer | Status |
 |---|---|---|
-| Large models, big experiments | A fast native engine on all cores, with no allocation per event. Not yet tested on very large models. | partial |
+| Large models, big experiments | A fast native engine on all cores. [Benchmarked](performance.md) up to 10,000 objects: about 4 million events per second, 5.6 s per replication of 8 simulated days for 1,000 objects, under 3 minutes for 10,000; the benchmark is in the repository for anyone to rerun. | done |
 | No distributed engine | One machine only, for now. | open |
 
 ## 14. Modern workflows and AI
@@ -289,7 +289,7 @@ Use these to judge any tool, open-source or commercial. SimuLancer's answers are
 | Can someone without a license audit and rerun the model? | Yes |
 | Are queueing, tie-breaking and event-ordering rules explicit and documented? | Yes |
 | Does the workflow make replications, warm-up and confidence intervals the default? | Yes |
-| Can I get raw event logs out in an open format? | Yes: JSON Lines and CSV (no Parquet yet) |
+| Can I get raw event logs out in an open format? | Yes: JSON Lines, CSV and Parquet |
 | Will my models still run in 10 years if the vendor disappears? | The source is open, so anyone can keep building it |
 | Can I write automated tests for model logic? | Yes: expected results in the model, checked by `simulancer test` in CI, and runs exactly reproducible from the seed |
 | Is the tool helping me do correct analysis, or just a convincing demo? | Judge for yourself: every result carries its interval, and "no clear difference" is a valid answer |

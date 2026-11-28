@@ -1,3 +1,4 @@
+mod columnar;
 mod compare;
 mod decisions;
 mod expect;
@@ -10,6 +11,7 @@ mod output;
 mod plain;
 mod precision;
 mod projects;
+mod rank;
 mod report;
 mod roles;
 mod runner;
