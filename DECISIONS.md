@@ -956,3 +956,10 @@ The warm-up was explicit and applied, but nothing helped choose it. Every run no
 - **On the templates:** conveyor-line (8 h warm-up) settles after about 11 h, and its longer-conveyor scenario after about 17 h; the others are covered. The templates were left as they are.
 - **Not done:** checking the run length, and a choice of response (only parts in the system for now).
 
+
+## Switching from Arena and Simio (2026-11-28)
+
+- The user's call: the Arena and Simio pages go under *Why open source* and are about the case for switching, not only a migration guide: how each is sold, what it costs (licenses, subscriptions, add-ons, hardware), its weak points, what changes and what you give up. The concept maps stay, after that.
+- Moved to `docs/why/` (`why.md` became `why/index.md`, so its URL stays `/why/`); the old `/from-arena/` and `/from-simio/` URLs, a few hours old, aren't redirected.
+- Neither vendor publishes prices, and their pages block automated reads. The cost sections say so, give the prices that are known for comparable tools (ExtendSim's published list; third-party figures for SIMUL8, ProModel and AnyLogic, and Software Finder's range for Simio), each labeled with where it comes from, and use a stated range in a three-modelers, three-years worksheet the reader fills in with their own quote. The user chose this over inventing figures or leaving only blanks.
+- Search summaries gave figures for Arena (US$ 12,000 to 18,000 a year, and US$ 6,049 on Capterra) that no readable page confirmed; the 6,049 turned out to be SIMUL8's. They aren't used.

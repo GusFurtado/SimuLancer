@@ -4,6 +4,8 @@ Commercial discrete event simulation is dominated by a handful of tools: Rockwel
 
 This page lists them, theme by theme, with what SimuLancer does about each. Not every problem applies to every tool, but most apply to most of them. The table below shows where each tool stands on the facts that can be checked.
 
+For two of them there's a page of their own, with how each is sold, an estimate of what it costs a team, its weak points and what changes when you switch: [Switching from Arena](arena.md) and [Switching from Simio](simio.md).
+
 ## The tools side by side
 
 | | License | Price | Free edition | Runs on | Model files | Logic written in |
@@ -28,7 +30,7 @@ Be clear about what you give up:
 
 - **3D.** Most commercial tools animate in 3D. SimuLancer animates in 2D, on purpose (see [section 8](#8-animation-used-as-a-substitute-for-rigor)), but if a client needs a 3D walkthrough, it won't make one.
 - **Optimization.** Most commercial tools include an optimizer, often OptQuest. SimuLancer tries every value of one decision and picks the best with honest statistics, but has no search over several decisions at once.
-- **Breadth.** Decades of libraries: material handling, pedestrians, fluids, agent-based and system dynamics models. SimuLancer covers the lines, cells, stores and service systems described in [Model files](models.md), and not yet the rest.
+- **Breadth.** Decades of libraries: material handling, pedestrians, fluids, agent-based and system dynamics models. SimuLancer covers the lines, cells, stores and service systems described in [Model files](../models.md), and not yet the rest.
 - **Maturity and support.** Thousands of users, consultants, courses and support contracts. SimuLancer is in early development, and its model format can still change.
 
 ---
@@ -73,9 +75,9 @@ Be clear about what you give up:
 |---|---|---|
 | Closed file formats | Models are plain YAML; results are JSON, CSV and JSON Lines; the formats are documented and versioned. | done |
 | Skills don't transfer | No proprietary scripting language: the model is data, plus a small, documented formula language for distributions. | done |
-| No migration path | The model is readable text and the engine is open, so it can be converted or reimplemented. Importers from other tools are being considered ([#88](https://github.com/GusFurtado/SimuLancer/issues/88)). | partial |
+| No migration path | The model is readable text and the engine is open, so it can be converted or reimplemented. There are no importers, but the pages for [Arena](arena.md#arenas-concepts-in-simulancer) and [Simio](simio.md#simios-concepts-in-simulancer) map every concept onto SimuLancer's, for rebuilding a model by hand ([#88](https://github.com/GusFurtado/SimuLancer/issues/88)). | partial |
 | Consulting ecosystem | Models are readable enough that an organization can own them, with separate pages for building the model (Modeling) and for deciding with it (Simulation), so nobody depends on an outside expert to operate the tool. | partial |
-| Vendor survival risk | Open source, and written to be picked up: a [contributor guide](https://github.com/GusFurtado/SimuLancer/blob/main/CONTRIBUTING.md), an [architecture](architecture.md) map, a [format specification](format.md) another program could implement, and design decisions recorded with their reasons. It still has one maintainer. | partial |
+| Vendor survival risk | Open source, and written to be picked up: a [contributor guide](https://github.com/GusFurtado/SimuLancer/blob/main/CONTRIBUTING.md), an [architecture](../architecture.md) map, a [format specification](../format.md) another program could implement, and design decisions recorded with their reasons. It still has one maintainer. | partial |
 
 ## 3. Old architecture
 
@@ -94,7 +96,7 @@ Be clear about what you give up:
 | Single-threaded engines | Replications run in parallel across all cores, with results independent of the thread count. | done |
 | Slow startup and heavy UI | 30 replications of most examples take under 0.2 s, report included. The web app is plain HTML and JavaScript with nothing to install, and loads nothing from the internet (not even a font). | done |
 | The GUI is the only full interface | The command line, the HTTP API and the web app are equal citizens; the web app uses only the public API. | done |
-| Weak APIs | A documented JSON [HTTP API](api.md), scriptable from any language. | done |
+| Weak APIs | A documented JSON [HTTP API](../api.md), scriptable from any language. | done |
 
 ## 4. Reproducibility and engineering practice
 
@@ -114,9 +116,9 @@ Be clear about what you give up:
 | No real version control | Projects are git repositories: on the Modeling page, **Save version** commits with a message about what changed and **Publish** tags it; the Simulation page only shows published versions. | done |
 | Huge files, multiplied by copies | A model is a few kilobytes of text (the templates are 1.4 to 2.5 KB), and each saved version is a git commit that stores only what changed: 100 saved versions of the warehouse model take 37 KB once packed, and there's one current file. Run results are kept apart from the project and can be recreated from the model and the seed. Each run can be deleted from *Recent runs*. | done |
 | Logic is scattered | The whole model is one readable file; `validate` shows everything the engine understood. | done |
-| No automated testing | The engine is [validated against queueing theory](methods/validation.md) on every build. A model states its [expected results](models.md#expected-results-expect) ("throughput at least 54 per hour"), and `simulancer test` fails in CI when a change breaks one; `validate` checks models and scenarios without running them. | done |
-| Hard to automate | A headless [command line](cli.md) and the [HTTP API](api.md); a Python parameter sweep is in the API docs. | done |
-| Results depend on the software version | Its own random number generator and distributions, so the same seed gives the same results; time is kept in integers. Every example's results are [pinned](methods/validation.md#same-seed-same-numbers) and checked exactly on every build, so a new version can't move a number without the release notes saying so. | done |
+| No automated testing | The engine is [validated against queueing theory](../methods/validation.md) on every build. A model states its [expected results](../models.md#expected-results-expect) ("throughput at least 54 per hour"), and `simulancer test` fails in CI when a change breaks one; `validate` checks models and scenarios without running them. | done |
+| Hard to automate | A headless [command line](../cli.md) and the [HTTP API](../api.md); a Python parameter sweep is in the API docs. | done |
+| Results depend on the software version | Its own random number generator and distributions, so the same seed gives the same results; time is kept in integers. Every example's results are [pinned](../methods/validation.md#same-seed-same-numbers) and checked exactly on every build, so a new version can't move a number without the release notes saying so. | done |
 | Models die with the license | No license to expire. | done |
 | Documentation by hand | The model file is the specification; `validate` prints an exact summary. What the model can't say (assumptions, business rules, data sources) goes in the project's `README.md`, written on the Modeling page's *Documentation* tab and versioned with the model; templates come with one. | partial |
 
@@ -137,7 +139,7 @@ Be clear about what you give up:
 | Implicit default behavior | Tie-breaking, blocking and failure rules are documented; routing and merging rules are required whenever there's a choice. | done |
 | Too many overlapping features | One way to express each thing. | done |
 | Abstraction leaks, weak programming | A deliberately small model language, plus the API for anything beyond it; a scripting escape hatch is an open question. | partial |
-| Hard to model non-standard systems | Lines, cells, stores and service systems: failures, part types, shared resources, shifts, batches, assembly and splitting, restocking, vehicles, paced lines, attributes, priorities, conditional routing and customers who give up. Several of them are checked against exact results. Conveyors accumulate or not (the whole belt stops). Still missing: a scripting escape hatch. See [Model files](models.md). | partial |
+| Hard to model non-standard systems | Lines, cells, stores and service systems: failures, part types, shared resources, shifts, batches, assembly and splitting, restocking, vehicles, paced lines, attributes, priorities, conditional routing and customers who give up. Several of them are checked against exact results. Conveyors accumulate or not (the whole belt stops). Still missing: a scripting escape hatch. See [Model files](../models.md). | partial |
 
 ## 6. Data integration
 
@@ -151,7 +153,7 @@ Be clear about what you give up:
 | Problem | Answer | Status |
 |---|---|---|
 | Clumsy data input | Models are YAML (easy to generate) and scenarios are change sets sent through the API. No database connectors yet. | partial |
-| Rigid output formats | A JSON summary, long-format CSV, a JSON Lines event log and a self-contained HTML report. See [Results](results.md). | done |
+| Rigid output formats | A JSON summary, long-format CSV, a JSON Lines event log and a self-contained HTML report. See [Results](../results.md). | done |
 | Weak input modeling | Nine distributions, including Weibull, gamma, empirical (from observed values) and discrete, and arrival rates by time of day. `simulancer fit` suggests a distribution for a column of observed times. The Modeling page fits a CSV file too (**Fit from data…**). No trace-driven arrivals or data files read by the model yet. | partial |
 | Disconnected from modern data tools | Replication values and the event log come in Parquet as well as CSV and JSON, so pandas, R, DuckDB or Power BI read them directly. No Python package yet. | partial |
 
@@ -168,12 +170,12 @@ Be clear about what you give up:
 
 | Problem | Answer | Status |
 |---|---|---|
-| The easiest thing is to run once | Replications are the default; every number comes with a 95% confidence interval; the report shows the spread across replications. Every run checks its key results against a precision (± 5% by default) and says how many replications would reach it, and a comparison with no clear change says whether the change is too small to matter or how many replications would tell. See [Replications](methods/replications.md). | done |
-| Warm-up and run length are guessed | Every report has a [warm-up check](methods/warmup.md) (Welch's method and the MSER rule), and `run` warns when the warm-up may be too short or the system never settles. Run length isn't checked yet. | partial |
+| The easiest thing is to run once | Replications are the default; every number comes with a 95% confidence interval; the report shows the spread across replications. Every run checks its key results against a precision (± 5% by default) and says how many replications would reach it, and a comparison with no clear change says whether the change is too small to matter or how many replications would tell. See [Replications](../methods/replications.md). | done |
+| Warm-up and run length are guessed | Every report has a [warm-up check](../methods/warmup.md) (Welch's method and the MSER rule), and `run` warns when the warm-up may be too short or the system never settles. Run length isn't checked yet. | partial |
 | Confidence intervals are an afterthought | Every measure, in every output, has its interval. | done |
-| Comparing scenarios is unsound | Paired comparison on [common random numbers](methods/comparisons.md): an interval on the difference and a verdict. The Simulation page says it in words: *"Lead time: 9.10 min → 7.24 min, down 20% (between 18% and 23%) · better"*. | done |
+| Comparing scenarios is unsound | Paired comparison on [common random numbers](../methods/comparisons.md): an interval on the difference and a verdict. The Simulation page says it in words: *"Lead time: 9.10 min → 7.24 min, down 20% (between 18% and 23%) · better"*. | done |
 | Optimization is a black box | **Try every value** on the Simulation page runs every option or value of a decision on common random numbers and says which does best, with Bonferroni-adjusted intervals so the choice accounts for the multiple comparisons, in words: "none clearly does best" is a possible answer. No search over several decisions at once yet. | partial |
-| Validation is skipped | The engine itself is [validated against queueing theory](methods/validation.md). A model records what the real system did (`observed:`), and every run compares it with the model's results and says *consistent*, *close* or *off*, with the method explained in [Validating your model](methods/model-validation.md). | done |
+| Validation is skipped | The engine itself is [validated against queueing theory](../methods/validation.md). A model records what the real system did (`observed:`), and every run compares it with the model's results and says *consistent*, *close* or *off*, with the method explained in [Validating your model](../methods/model-validation.md). | done |
 | Verification is hard | Readable models, a per-part event log, and a replay that reproduces the engine exactly. | done |
 
 ## 8. Animation used as a substitute for rigor
@@ -219,8 +221,8 @@ Be clear about what you give up:
 
 | Problem | Answer | Status |
 |---|---|---|
-| Tool training replaces method training | These docs explain the [methods](methods/replications.md) (confidence intervals, warm-up, common random numbers) next to the tool, the [guides](guides/index.md) explain why to model something one way rather than another, and the Simulation page explains in one paragraph why its comparisons are fair. | partial |
-| Weak documentation | The docs are public, live in the repository and are built on every change. Besides the reference, [modeling guides](guides/index.md) go pattern by pattern (failures, shifts, shared operators, rework, restocking, vehicles, priorities, distributions), each with a complete model that the tests load, and a [modeling checklist](guides/checklist.md). | done |
+| Tool training replaces method training | These docs explain the [methods](../methods/replications.md) (confidence intervals, warm-up, common random numbers) next to the tool, the [guides](../guides/index.md) explain why to model something one way rather than another, and the Simulation page explains in one paragraph why its comparisons are fair. | partial |
+| Weak documentation | The docs are public, live in the repository and are built on every change. Besides the reference, [modeling guides](../guides/index.md) go pattern by pattern (failures, shifts, shared operators, rework, restocking, vehicles, priorities, distributions), each with a complete model that the tests load, and a [modeling checklist](../guides/checklist.md). | done |
 | Hard to debug | Errors point to the exact line or form field, in plain language. | done |
 
 ## 11. Academia–industry pipeline
@@ -246,9 +248,9 @@ Be clear about what you give up:
 
 | Problem | Answer | Status |
 |---|---|---|
-| Not built for teams | Separate pages for building (Modeling: build, save, publish) and deciding (Simulation: published versions only), plus the API for scripts and other programs. With the proxy's groups, [roles](deploy.md#roles-modelers-and-deciders) keep people who decide out of the Modeling page and away from every change to a model. Concurrent editing comes later. | partial |
-| Hard to share with stakeholders | Anyone with the link opens the Simulation page, builds [scenarios](scenarios.md) from the decisions the model offers (options and bounded numbers, so they can't break the model) and reads comparisons in plain language. Exporting a comparison for a meeting is planned. | partial |
-| Hard to put into production | The server and API are the product: a static binary or a Docker image, health checks and [deployment docs](deploy.md). Webhooks are planned. | partial |
+| Not built for teams | Separate pages for building (Modeling: build, save, publish) and deciding (Simulation: published versions only), plus the API for scripts and other programs. With the proxy's groups, [roles](../deploy.md#roles-modelers-and-deciders) keep people who decide out of the Modeling page and away from every change to a model. Concurrent editing comes later. | partial |
+| Hard to share with stakeholders | Anyone with the link opens the Simulation page, builds [scenarios](../scenarios.md) from the decisions the model offers (options and bounded numbers, so they can't break the model) and reads comparisons in plain language. Exporting a comparison for a meeting is planned. | partial |
+| Hard to put into production | The server and API are the product: a static binary or a Docker image, health checks and [deployment docs](../deploy.md). Webhooks are planned. | partial |
 
 ## 13. Scale and performance
 
@@ -260,7 +262,7 @@ Be clear about what you give up:
 
 | Problem | Answer | Status |
 |---|---|---|
-| Large models, big experiments | A fast native engine on all cores. [Benchmarked](performance.md) up to 10,000 objects: about 4 million events per second, 5.6 s per replication of 8 simulated days for 1,000 objects, under 3 minutes for 10,000; the benchmark is in the repository for anyone to rerun. | done |
+| Large models, big experiments | A fast native engine on all cores. [Benchmarked](../performance.md) up to 10,000 objects: about 4 million events per second, 5.6 s per replication of 8 simulated days for 1,000 objects, under 3 minutes for 10,000; the benchmark is in the repository for anyone to rerun. | done |
 | No distributed engine | One machine only, for now. | open |
 
 ## 14. Modern workflows and AI
