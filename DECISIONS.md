@@ -372,6 +372,12 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 - Its first run found the engine quadratic in model size: `sample_state` updated every server's and conveyor's time averages after every event. Now mutation points mark servers and conveyors (`mark_server`, `mark_conveyor`) and only those are sampled; everything at the start, at shift changes and at the end. Bit-identical (integer areas); a `debug_assertions` check in `sample_state` proves no unmarked object changed, over the whole test suite. 1,000 objects: 149 s → 5.6 s.
 - Left as is: 10,000 objects cost about 3× more per event than 1,000 (cache misses, a longer event list) and 281 MB, of which about 60 MB are the queues' wait histograms (12 KB each for waits up to an hour). Worth revisiting only for models of that size.
 
+## Coming from Simio (2026-11-28, issue #88)
+
+- `docs/from-simio.md`, written after `from-arena.md` (PR #124) because the user knows Simio better than Arena and can review it: Simio's words, Standard Library objects, links and nodes, data and definitions, experiments and results, each mapped to SimuLancer or marked *Not yet*, plus the gaps a migrating modeler hits first and how to move a model over.
+- The page opens with the main difference: Simio keeps waiting parts in objects' buffers, SimuLancer in the connections between objects.
+- Gaps it adds to Arena's: data tables, user-defined objects, workers that travel, task sequences, schedules with capacity values, count-based failures, input-parameter analysis.
+
 ## Packaging and deployment (implemented 2026-10-09)
 
 - **Static binary** for `x86_64-unknown-linux-musl`, 5.7 MB stripped (release profile: `strip`, thin LTO). Release archives (binary, examples, docs, deploy files, SHA-256) are 2.2 MB.
