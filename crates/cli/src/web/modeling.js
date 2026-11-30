@@ -325,14 +325,16 @@ function renderEditor() {
     actionsBar(),
     state.offer ? offerForm() : null,
     statusBox(general),
-    el("div", { class: "editor", style: "margin-top: 14px" },
+    el("div", { class: `editor${state.panelClosed ? " panel-closed" : ""}`, style: "margin-top: 14px" },
       el("div", { class: "stack" },
         el("div", { class: "card diagram" }, diagramToolbar(), diagram(tree),
           el("p", { class: "hint" }, state.connect
             ? (state.connect.from ? say(`Now click where parts go from ${state.connect.from}.`) : say("Click the object parts come from."))
-            : "Click an object, conveyor or queue to edit it, and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left.")),
+            : state.panelClosed
+              ? "Double-click an object, conveyor or queue to edit it (the properties panel is hidden), and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left."
+              : "Click an object, conveyor or queue to edit it, and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left.")),
         versionsCard()),
-      el("div", { class: "card panel" }, panel(tree))),
+      el("div", { class: "card panel", id: "properties" }, panel(tree))),
   ].filter(Boolean));
 }
 
@@ -665,7 +667,26 @@ function diagramToolbar() {
     tool("Delete", deleteSelected, { id: "delete", disabled: state.selected?.section ? null : true, title: "Delete the selected object or conveyor" }),
     el("span", { style: "flex: 1" }),
     tool("↶ Undo", undo, { id: "undo", disabled: state.undo.length ? null : true, title: "Undo (Ctrl+Z)" }),
-    tool("↷ Redo", redo, { id: "redo", disabled: state.redo.length ? null : true, title: "Redo (Ctrl+Shift+Z)" }));
+    tool("↷ Redo", redo, { id: "redo", disabled: state.redo.length ? null : true, title: "Redo (Ctrl+Shift+Z)" }),
+    tool(state.panelClosed ? "Show properties" : "Hide properties", () => setPanel(state.panelClosed), {
+      id: "panel-toggle", "aria-controls": "properties", "aria-expanded": String(!state.panelClosed),
+      title: state.panelClosed ? "Show the properties panel (or double-click an object)" : "Hide the properties panel to give the diagram more room",
+    }));
+}
+
+/** Whether the properties panel on the right is closed, remembered in this browser. While
+ *  closed, a click in the diagram only selects; a double click opens the panel. */
+state.panelClosed = (() => { try { return localStorage.getItem("modeling.panel") === "closed"; } catch { return false; } })();
+
+function setPanel(open, render = true) {
+  state.panelClosed = !open;
+  try { localStorage.setItem("modeling.panel", open ? "open" : "closed"); } catch { /* not remembered */ }
+  if (render) renderEditor();
+}
+
+/** The second click of a double click on something in the diagram opens a closed panel. */
+function openPanelOnDoubleClick(e) {
+  if (e.detail >= 2 && state.panelClosed) setPanel(true, false);
 }
 
 // --- side panels: components, definitions and recent runs ----------------------------------
@@ -738,6 +759,8 @@ function definitionsPanel() {
           if (matchMedia("(max-width: 760px)").matches) state.side = null;
           state.selected = { definition: id };
           state.connect = null;
+          // A definition's editor has nowhere else to show.
+          if (state.panelClosed) setPanel(true, false);
           if (state.tab !== "model") { state.tab = "model"; render(); } else renderEditor();
         },
       }, el("b", {}, title()), el("span", {}, list.length ? list.join(", ") : "none yet"));
@@ -871,6 +894,7 @@ function diagram(tree) {
       return connectObjects(from, name, kind);
     }
     state.selected = { section, name };
+    openPanelOnDoubleClick(e);
     renderEditor();
   };
   const isSelected = (section, name) => state.selected?.section === section && state.selected?.name === name;
@@ -935,6 +959,7 @@ function diagram(tree) {
         e.stopPropagation();
         if (drag?.moved || state.connect) return;
         state.selected = { definition: "vehicles" };
+        openPanelOnDoubleClick(e);
         renderEditor();
       },
     }, svg("title", {}, `${fleet}: ${v.count ?? 1} × ${look.art.label.toLowerCase()}, starting at ${v.home}`));
@@ -990,6 +1015,7 @@ function diagram(tree) {
         e.stopPropagation();
         if (drag?.moved || state.connect) return;
         state.selected = { definition: "resources" };
+        openPanelOnDoubleClick(e);
         renderEditor();
       },
       onpointerdown: e => startDrag(e, root, r, {
@@ -1384,35 +1410,54 @@ function panel(tree) {
   const outputs = graph.conveyors.filter(c => c.from === sel.name).map(c => c.name);
   const inputs = graph.conveyors.filter(c => c.to === sel.name).map(c => c.name);
   switch (sel.section) {
-    case "sources":
+    case "sources": {
+      const sec = (id, title, opts, ...fields) => section("sources", id, title, opts, ...fields);
+      const arrivals = node.restocks ? `restocks ${node.restocks}` : node.arrivals_per_hour ? "by time of day" : node.interarrival;
       return el("div", {}, header,
-        createsField(tree, p),
-        arrivalsField(tree, p),
-        countField(say("Parts per arrival (e.g. 20, or 20-30)"), `${p}.group`, "1", "f-group"),
-        field("When the conveyor is full", `${p}.when_blocked`, "select", ["wait", "drop"]),
-        scheduleField(tree, `${p}.schedule`, "Parts arrive"),
-        setsField(tree, p, say("on each new part")),
-        outputRule(tree, p, outputs),
+        sec("arrivals", "Arrivals", { used: true, summary: joined(arrivals, node.schedule) },
+          createsField(tree, p),
+          arrivalsField(tree, p),
+          countField(say("Parts per arrival (e.g. 20, or 20-30)"), `${p}.group`, "1", "f-group"),
+          scheduleField(tree, `${p}.schedule`, "Parts arrive")),
+        sec("flow", "Flow", { used: !!(node.when_blocked || node.output?.rule), summary: joined(node.when_blocked && `when full: ${node.when_blocked}`, ruleName("out", node.output)) },
+          field("When the conveyor is full", `${p}.when_blocked`, "select", ["wait", "drop"]),
+          outputRule(tree, p, outputs)),
+        attributesSection("sources", node, setsField(tree, p, say("on each new part"))),
         costSection(p, [["per_part", say(node.restocks ? "Each part delivered" : "Each part that arrives")],
           ...(node.restocks ? [["per_order", "Each order placed"]] : [])]));
-    case "servers":
+    }
+    case "servers": {
+      const sec = (id, title, opts, ...fields) => section("servers", id, title, opts, ...fields);
+      const time = node.process_time;
+      const capacity = node.capacity && typeof node.capacity === "object" ? "capacity by time of day" : node.capacity > 1 ? `capacity ${node.capacity}` : "";
+      const works = node.assembles ? say(`makes ${node.makes}`) : node.batch ? `batches of ${node.batch}` : capacity;
+      const units = { ...node.needs };
+      for (const [r, n] of Object.entries(node.takes || {})) units[r] = (units[r] || 0) + n;
+      const failureCount = (node.failures || []).length;
       return el("div", {}, header,
-        kindField(tree, p),
-        capacityByTimeField({ path: `${p}.capacity`, label: say("Capacity (parts at once)"),
-          placeholder: node.batch ? `${node.batch} (one batch)` : "1 (default)", fixedOnly: !!node.batch,
-          hint: say("Outside these periods it takes no new parts; one in process when its slot closes is finished first.") }),
-        processTime(tree, p),
-        changeoverField(tree, p),
-        splitField(tree, p),
-        needsField(tree, p),
-        needsField(tree, p, "takes"),
-        givesBackField(tree, p),
-        scheduleField(tree, `${p}.schedule`, "Works"),
-        setsField(tree, p, say("when a part is done, before it leaves")),
-        inputRule(tree, p, inputs),
-        outputRule(tree, p, outputs),
-        failures(tree, p),
+        sec("process", "Process", { used: true, summary: joined(works, time && typeof time === "object" ? say("time by part type") : time) },
+          kindField(tree, p),
+          capacityByTimeField({ path: `${p}.capacity`, label: say("Capacity (parts at once)"),
+            placeholder: node.batch ? `${node.batch} (one batch)` : "1 (default)", fixedOnly: !!node.batch,
+            hint: say("Outside these periods it takes no new parts; one in process when its slot closes is finished first.") }),
+          processTime(tree, p),
+          changeoverField(tree, p),
+          splitField(tree, p)),
+        sec("resources", "Resources", { used: Object.keys(units).length > 0 || !!node.gives_back?.length,
+          summary: joined(...Object.entries(units).map(([r, n]) => n > 1 ? `${r} ×${n}` : r), node.gives_back?.length && `gives back ${node.gives_back.join(", ")}`) },
+          needsField(tree, p),
+          needsField(tree, p, "takes"),
+          givesBackField(tree, p)),
+        sec("availability", "Availability", { used: !!node.schedule || failureCount > 0,
+          summary: joined(node.schedule, failureCount && `${failureCount} failure${failureCount === 1 ? "" : "s"}`) },
+          scheduleField(tree, `${p}.schedule`, "Works"),
+          failures(tree, p)),
+        sec("flow", "Flow", { used: !!(node.input?.rule || node.output?.rule), summary: joined(ruleName("in", node.input), ruleName("out", node.output)) },
+          inputRule(tree, p, inputs),
+          outputRule(tree, p, outputs)),
+        attributesSection("servers", node, setsField(tree, p, say("when a part is done, before it leaves"))),
         costSection(p, timeRates(tree, node, node.batch ? "each batch" : "each slot")));
+    }
     case "conveyors":
       return el("div", {}, header,
         el("p", { class: "hint", style: "margin: 0 0 12px" }, `${node.from} → ${node.to}`),
@@ -1435,6 +1480,18 @@ function panel(tree) {
     default:
       return el("div", {}, header, el("p", { class: "hint" }, say("Sinks take every part; there's nothing to set.")));
   }
+}
+
+/** The parts of a section's summary that are there, joined. */
+const joined = (...parts) => parts.filter(x => x !== null && x !== undefined && x !== false && x !== "" && x !== 0).join(" · ");
+
+/** "in: priority", "out: by type": a routing rule for a section's summary. */
+const ruleName = (side, rule) => rule?.rule ? `${side}: ${rule.rule.replaceAll("_", " ")}` : "";
+
+/** The attributes an object sets, as a section of its own. */
+function attributesSection(kind, node, sets) {
+  const names = Object.keys(node.sets || {});
+  return section(kind, "attributes", "Attributes", { used: names.length > 0, summary: names.join(", ") }, sets);
 }
 
 /** When parts arrive: a steady time between arrivals, or a rate by time of day. */
@@ -2624,8 +2681,34 @@ function queueOrderField(tree, p) {
 
 // --- costs -------------------------------------------------------------------------------------
 
-/** Cost sections opened by hand, kept open across renders while still empty. */
-const openCosts = new Set();
+// --- sections of the panel on the right ---------------------------------------------------------
+
+/** Sections opened or closed by hand, by kind of object and section ("servers.resources"): the
+ *  choice holds for every object of that kind until the page is reloaded. */
+const handSections = new Map();
+
+/** A part of the properties under a title that opens and closes. It starts open when the object
+ *  uses it or a field in it has an error, unless opened or closed by hand. The summary after the
+ *  title says what's inside, so a closed section still reads at a glance. No fields, no section. */
+function section(kind, id, title, { used = false, summary = "" } = {}, ...children) {
+  const fields = children.flat().filter(Boolean);
+  if (!fields.length) return null;
+  const key = `${kind}.${id}`;
+  const error = fields.some(f => f.matches?.(".error") || f.querySelector?.(".error"));
+  const open = error || (handSections.has(key) ? handSections.get(key) : used);
+  const details = el("details", { class: "group section", "data-section": id, ...(open ? { open: "" } : {}) },
+    el("summary", { class: "group-title" }, title, summary ? el("span", { class: "section-summary" }, ` · ${summary}`) : null),
+    ...fields);
+  // Creating it open fires a toggle too; only a change from what's shown is a choice.
+  let shown = open;
+  details.addEventListener("toggle", () => {
+    if (details.open === shown) return;
+    shown = details.open;
+    handSections.set(key, shown);
+  });
+  return details;
+}
+
 
 /** The hourly rates of a server or resource; overtime only when its schedule
  *  finishes the work in hand. */
@@ -2641,11 +2724,11 @@ function costSection(p, rates) {
   const path = `${p}.cost`;
   const cost = getAt(currentTree(), path);
   const used = cost && Object.keys(cost).length > 0;
-  const details = el("details", { class: "group cost", ...(used || openCosts.has(path) ? { open: "" } : {}) },
-    el("summary", { class: "group-title" }, used ? `Cost · ${Object.keys(cost).length} rate${Object.keys(cost).length === 1 ? "" : "s"}` : "Cost"),
+  const count = used ? Object.keys(cost).length : 0;
+  const details = section(p.split(".")[0], "cost", "Cost", { used, summary: used ? `${count} rate${count === 1 ? "" : "s"}` : "" },
     el("p", { class: "hint", style: "margin: 0 0 8px" }, "Plain numbers, in the same currency for the whole model. Empty is no cost."),
     ...rates.map(([key, label, placeholder]) => costRate(path, key, label, placeholder ?? "none")));
-  details.addEventListener("toggle", () => { if (details.open) openCosts.add(path); else openCosts.delete(path); });
+  details.classList.add("cost");
   return details;
 }
 
