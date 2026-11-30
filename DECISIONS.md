@@ -984,3 +984,10 @@ The user's concern: the pages could fill up as features are added one by one, th
 - **YAML first is fine:** a feature can exist only in the model file until the UI needs it (`expect:` is edited in YAML only). Saving from the Modeling page must keep what it can't edit.
 - **A new region is decided on purpose:** a new icon in the activity bar, a new tab or a new page gets its own section here saying why no existing region fits. The activity bar stays at five icons at most.
 - **Every feature issue says where it goes** in the UI before it's implemented, and the pull request shows a screenshot of it.
+
+
+## Time before the first event (fixed 2026-11-30)
+
+- **The bug:** time averages were first sampled at the first event. In a run without a warm-up whose first event comes after time 0 (everything follows a schedule that starts at 08:00), the hours before it counted with the averages' starting values: on shift, nothing busy. A machine on 08:00-16:00 weekdays read 75.0% off shift instead of 76.2%, and its *busy* and *idle* were shares of a working time 8 hours too long. Found while building costs (#133) and capacity by time of day (#134).
+- **The fix:** the engine samples the state once at time 0, before the first event.
+- **Results change:** only the bank-branch template, which has no warm-up and opens at 09:45. Waits and throughputs don't move; the shares of working time do: tellers' busy 60.2% → 64.8%, advisors' 66.2% → 71.2%, and *off shift* about 1.5 points higher. The pinned copy is updated. Models with a warm-up, or with an event at time 0, give the same results.

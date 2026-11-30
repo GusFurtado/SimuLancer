@@ -765,6 +765,9 @@ impl<'a, O: Observer> Sim<'a, O> {
             );
         }
 
+        // The state at time 0 (who is off shift, stock on hand...), so the
+        // time before the first event counts with it, not with zeros.
+        self.sample_state();
         while let Some((time, event)) = self.events.pop() {
             debug_assert!(time >= self.now);
             self.now = time;
