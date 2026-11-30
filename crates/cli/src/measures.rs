@@ -120,19 +120,20 @@ pub fn collect(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) ->
             add("server", &s.name, "blocked", Unit::Fraction, &|r| {
                 r.servers[i].blocked
             });
-            if let Some(schedule) = s.schedule {
+            // Off shift, or closed by a capacity by time of day.
+            if s.schedule.is_some() || s.capacity_by_time.is_some() {
                 add("server", &s.name, "off shift", Unit::Fraction, &|r| {
                     r.servers[i].off_shift
                 });
-                if spec.schedules[schedule].finish_work {
-                    add(
-                        "server",
-                        &s.name,
-                        "overtime per week",
-                        Unit::Seconds,
-                        &|r| r.servers[i].overtime * WEEK,
-                    );
-                }
+            }
+            if s.schedule.is_some_and(|k| spec.schedules[k].finish_work) {
+                add(
+                    "server",
+                    &s.name,
+                    "overtime per week",
+                    Unit::Seconds,
+                    &|r| r.servers[i].overtime * WEEK,
+                );
             }
             if !s.needs.is_empty() {
                 add(
@@ -166,19 +167,19 @@ pub fn collect(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) ->
             add("resource", &res.name, "busy", Unit::Fraction, &|r| {
                 r.resources[i].busy
             });
-            if let Some(schedule) = res.schedule {
+            if res.schedule.is_some() || res.capacity_by_time.is_some() {
                 add("resource", &res.name, "off shift", Unit::Fraction, &|r| {
                     r.resources[i].off_shift
                 });
-                if spec.schedules[schedule].finish_work {
-                    add(
-                        "resource",
-                        &res.name,
-                        "overtime per week",
-                        Unit::Seconds,
-                        &|r| r.resources[i].overtime * WEEK,
-                    );
-                }
+            }
+            if res.schedule.is_some_and(|k| spec.schedules[k].finish_work) {
+                add(
+                    "resource",
+                    &res.name,
+                    "overtime per week",
+                    Unit::Seconds,
+                    &|r| r.resources[i].overtime * WEEK,
+                );
             }
         }
     }

@@ -112,6 +112,7 @@ Each object's keys are in [Model files](models.md). Beyond the keys, a model is 
 - **Part types fit:** every part type that can reach a server has a process time and a route; an assembly's kit and the types that reach it match.
 - **Carried resources** (`takes`) are given back (`gives_back`) on every way to a sink.
 - **Values are in range:** probabilities add up to 1, percentages are between 0 and 100, times aren't negative.
+- **Periods of the day** (`arrivals_per_hour`, a `capacity` by time of day) are written `"HH:MM-HH:MM"`, don't overlap, and have at least one value above zero; a capacity's values are whole numbers. A batch server's or a paced line station's capacity is a number.
 
 The loader reports every problem it finds, not only the first, each with its line.
 

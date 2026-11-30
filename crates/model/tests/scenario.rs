@@ -211,3 +211,33 @@ fn changes_can_start_a_section_and_remove_entries() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_scenario_can_change_one_period_of_a_capacity() {
+    // How a decision on staffing at one time of day works: a path into the
+    // capacity's periods.
+    let base = CONVEYOR_LINE.replacen(
+        "  lathe:\n    capacity: 1\n",
+        "  lathe:\n    capacity: { \"06:00-12:00\": 1, \"12:00-18:00\": 2 }\n",
+        1,
+    );
+    let lathe = |m: &Model| {
+        let s = m.spec.servers.iter().find(|s| s.name == "lathe").unwrap();
+        let periods: Vec<u32> = s
+            .capacity_by_time
+            .as_ref()
+            .unwrap()
+            .periods
+            .iter()
+            .map(|p| p.2)
+            .collect();
+        (s.capacity, periods)
+    };
+    assert_eq!(lathe(&load_str(&base).unwrap()), (2, vec![1, 2]));
+    let s = scenario(
+        "afternoon",
+        "conveyor-line.yaml",
+        "  servers.lathe.capacity.12:00-18:00: 3\n",
+    );
+    assert_eq!(lathe(&load(&s, &base).unwrap()), (3, vec![1, 3]));
+}

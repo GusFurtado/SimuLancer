@@ -19,6 +19,14 @@ pub(crate) enum Event {
     ScheduleChange {
         schedule: usize,
     },
+    /// A server's capacity by time of day changes.
+    ServerCapacity {
+        server: usize,
+    },
+    /// A resource's capacity by time of day changes.
+    ResourceCapacity {
+        resource: usize,
+    },
     /// The head part of a conveyor reaches the end. Stale if `generation`
     /// no longer matches the conveyor's (its head changed).
     ReachEnd {
