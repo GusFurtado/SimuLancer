@@ -56,6 +56,13 @@
 //!   server stops like a failed one (processing pauses and resumes at the
 //!   next shift, nothing is taken or released, failure clocks pause); a
 //!   resource hands out no units, but units in use finish their part.
+//! - Capacity by time of day (servers and resources), the same every day:
+//!   when it drops, slots and units in use finish their part, and nothing
+//!   new starts until fewer are in use than the capacity; when it rises,
+//!   waiting parts start. On shift only; after a shift with `finish_work`,
+//!   the capacity stays at the shift's last until the work in hand is done.
+//!   Shares of time (busy, off shift) are of the capacity on duty, counting
+//!   a slot or unit still finishing a part as on duty.
 //! - Batch servers collect parts (any of their inputs, by the input rule)
 //!   until the batch is full, then process them together: one process time,
 //!   one set of resource units, one slot per part. Parts leave one by one.
@@ -87,8 +94,9 @@ use crate::results::{
 };
 use crate::rng::Rng;
 use crate::spec::{
-    Arrivals, Conveyor, Distribution, FailureClock, InputRule, MAX_ATTRIBUTES, MAX_CARRIED, Node,
-    OnFailure, OrderQuantity, QueueOrder, Restock, Routing, ServerKind, Spec, WhenBlocked,
+    Arrivals, CapacityProfile, Conveyor, Distribution, FailureClock, InputRule, MAX_ATTRIBUTES,
+    MAX_CARRIED, Node, OnFailure, OrderQuantity, QueueOrder, Restock, Routing, ServerKind, Spec,
+    WhenBlocked,
 };
 use crate::trace::{Observer, PartId, TraceEvent};
 
@@ -214,6 +222,8 @@ struct ServerState {
     off_shift: bool,
     /// The shift is over, but it's finishing the work in hand.
     closing: bool,
+    /// Slots open now: the capacity, or its value at this time of day.
+    open: usize,
     overtime: TimeAverage,
     off: TimeAverage,
     processed: u64,
@@ -229,8 +239,22 @@ impl ServerState {
         self.down_for.is_none() && !self.off_shift
     }
 
+    /// A slot for a new part, if fewer than the open slots are in use.
     fn idle_slot(&self) -> Option<usize> {
+        if self.free_slots() == 0 {
+            return None;
+        }
         self.slots.iter().position(|s| matches!(s, Slot::Idle))
+    }
+
+    /// How many more parts it can start now: idle slots, within the open ones.
+    fn free_slots(&self) -> usize {
+        let idle = self
+            .slots
+            .iter()
+            .filter(|s| matches!(s, Slot::Idle))
+            .count();
+        idle.min(self.open.saturating_sub(self.slots.len() - idle))
     }
 
     fn any_busy(&self) -> bool {
@@ -437,6 +461,8 @@ struct LineState {
 
 struct ResourceState {
     in_use: u32,
+    /// Units on duty now: the capacity, or its value at this time of day.
+    capacity: u32,
     off_shift: bool,
     /// The shift is over, but units still go to work in hand.
     closing: bool,
@@ -567,6 +593,11 @@ impl<'a, O: Observer> Sim<'a, O> {
                     down_for: None,
                     off_shift: false,
                     closing: false,
+                    open: s
+                        .capacity_by_time
+                        .as_ref()
+                        .map_or(s.capacity, |p| p.at(SimTime::ZERO))
+                        as usize,
                     overtime: TimeAverage::default(),
                     off: TimeAverage::default(),
                     processed: 0,
@@ -640,8 +671,12 @@ impl<'a, O: Observer> Sim<'a, O> {
             resources: spec
                 .resources
                 .iter()
-                .map(|_| ResourceState {
+                .map(|r| ResourceState {
                     in_use: 0,
+                    capacity: r
+                        .capacity_by_time
+                        .as_ref()
+                        .map_or(r.capacity, |p| p.at(SimTime::ZERO)),
                     off_shift: false,
                     closing: false,
                     overtime: TimeAverage::default(),
@@ -737,6 +772,26 @@ impl<'a, O: Observer> Sim<'a, O> {
                     .schedule(at, Event::ScheduleChange { schedule: i });
             }
         }
+        // When each capacity by time of day first changes.
+        for (server, s) in self.spec.servers.iter().enumerate() {
+            if let Some(at) = s
+                .capacity_by_time
+                .as_ref()
+                .and_then(|p| p.next_change(SimTime::ZERO))
+            {
+                self.events.schedule(at, Event::ServerCapacity { server });
+            }
+        }
+        for (resource, r) in self.spec.resources.iter().enumerate() {
+            if let Some(at) = r
+                .capacity_by_time
+                .as_ref()
+                .and_then(|p| p.next_change(SimTime::ZERO))
+            {
+                self.events
+                    .schedule(at, Event::ResourceCapacity { resource });
+            }
+        }
         self.stock_queues();
         for source in 0..self.spec.sources.len() {
             if let Arrivals::Restock(r) = &self.spec.sources[source].arrivals {
@@ -779,6 +834,23 @@ impl<'a, O: Observer> Sim<'a, O> {
                 Event::ScheduleChange { schedule } => {
                     self.dirty.all = true;
                     self.schedule_change(schedule);
+                }
+                Event::ServerCapacity { server } => {
+                    let profile = self.spec.servers[server].capacity_by_time.as_ref();
+                    if let Some(at) = profile.and_then(|p| p.next_change(self.now)) {
+                        self.events.schedule(at, Event::ServerCapacity { server });
+                    }
+                    self.refresh_server_capacity(server);
+                }
+                Event::ResourceCapacity { resource } => {
+                    let profile = self.spec.resources[resource].capacity_by_time.as_ref();
+                    if let Some(at) = profile.and_then(|p| p.next_change(self.now)) {
+                        self.events
+                            .schedule(at, Event::ResourceCapacity { resource });
+                    }
+                    if self.refresh_resource_capacity(resource) {
+                        self.serve_resource_queue();
+                    }
                 }
                 Event::ReachEnd {
                     conveyor,
@@ -1149,8 +1221,10 @@ impl<'a, O: Observer> Sim<'a, O> {
                 if self.servers[server].closing {
                     // Still finishing the last shift's work: it never stopped.
                     self.servers[server].closing = false;
+                    self.refresh_server_capacity(server);
                     continue;
                 }
+                self.refresh_server_capacity(server);
                 self.observer
                     .record(self.now, TraceEvent::ShiftStarted { server });
                 self.servers[server].off_shift = false;
@@ -1162,6 +1236,16 @@ impl<'a, O: Observer> Sim<'a, O> {
             } else if spec.schedules[schedule].finish_work {
                 self.servers[server].closing = true; // stops when the work in hand is done
                 self.closing = true;
+                if let Some(profile) = &spec.servers[server].capacity_by_time {
+                    // The capacity may already have dropped for the night.
+                    let open = self.capacity_before_now(profile) as usize;
+                    let rose = open > self.servers[server].open;
+                    self.servers[server].open = open;
+                    self.mark_server(server);
+                    if rose {
+                        self.request_pull(server);
+                    }
+                }
             } else {
                 self.stop_server(server);
             }
@@ -1169,22 +1253,70 @@ impl<'a, O: Observer> Sim<'a, O> {
         let mut freed = false;
         for r in 0..spec.resources.len() {
             if spec.resources[r].schedule == Some(schedule) {
-                let res = &mut self.resources[r];
                 if on {
+                    let res = &mut self.resources[r];
                     freed |= res.off_shift;
                     res.off_shift = false;
                     res.closing = false;
+                    freed |= self.refresh_resource_capacity(r);
                 } else if spec.schedules[schedule].finish_work {
-                    res.closing = true;
+                    if let Some(profile) = &spec.resources[r].capacity_by_time {
+                        let before = self.capacity_before_now(profile);
+                        freed |= before > self.resources[r].capacity;
+                        self.resources[r].capacity = before;
+                    }
+                    self.resources[r].closing = true;
                     self.closing = true;
                 } else {
-                    res.off_shift = true;
+                    self.resources[r].off_shift = true;
                 }
             }
         }
         if freed {
             self.serve_resource_queue();
         }
+    }
+
+    /// Opens or closes a server's slots to its capacity at this time of
+    /// day. Closing never stops a part: a slot in use finishes it, and no new
+    /// part starts until fewer are in use than are open. While finishing
+    /// the work after a shift, it keeps the capacity it had at the shift's end.
+    fn refresh_server_capacity(&mut self, server: usize) {
+        let Some(profile) = &self.spec.servers[server].capacity_by_time else {
+            return;
+        };
+        if self.servers[server].closing {
+            return;
+        }
+        let open = profile.at(self.now) as usize;
+        let rose = open > self.servers[server].open;
+        self.servers[server].open = open;
+        self.mark_server(server);
+        if rose {
+            self.request_pull(server);
+        }
+    }
+
+    /// Puts a resource's units on duty to its capacity at this time of day
+    /// (units in use beyond it finish their part first). Whether more are
+    /// on duty than before.
+    fn refresh_resource_capacity(&mut self, r: usize) -> bool {
+        let Some(profile) = &self.spec.resources[r].capacity_by_time else {
+            return false;
+        };
+        if self.resources[r].closing {
+            return false;
+        }
+        let capacity = profile.at(self.now);
+        let rose = capacity > self.resources[r].capacity;
+        self.resources[r].capacity = capacity;
+        rose
+    }
+
+    /// The capacity just before now, for something that keeps working after
+    /// its shift: the shift's last capacity, not the night's.
+    fn capacity_before_now(&self, profile: &CapacityProfile) -> u32 {
+        profile.at(SimTime::from_micros(self.now.as_micros() - 1))
     }
 
     /// A server's shift ends: what it's processing pauses until the next one.
@@ -1905,8 +2037,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                 }
                 ServerKind::Single => unreachable!(),
             };
-            let free = s.slots.iter().filter(|x| matches!(x, Slot::Idle)).count();
-            if !complete || free < slots {
+            if !complete || s.free_slots() < slots {
                 return;
             }
             if !self.resources_available(server) {
@@ -2048,7 +2179,7 @@ impl<'a, O: Observer> Sim<'a, O> {
         };
         s.needs.iter().chain(&s.takes).all(|&(r, _)| {
             !self.resources[r].off_shift
-                && self.resources[r].in_use + units(r) <= self.spec.resources[r].capacity
+                && self.resources[r].in_use + units(r) <= self.resources[r].capacity
         })
     }
 
@@ -2512,7 +2643,17 @@ impl<'a, O: Observer> Sim<'a, O> {
     fn server_sample(&self, server: usize) -> [u64; 6] {
         let s = &self.servers[server];
         let capacity = u64::from(self.spec.servers[server].capacity);
-        let off = if s.off_shift { capacity } else { 0 };
+        // Slots it could work with: none off shift; with a capacity by time
+        // of day, those open now, or more while closed ones finish a part.
+        let available = if s.off_shift {
+            0
+        } else if self.spec.servers[server].capacity_by_time.is_some() {
+            let in_use = s.slots.iter().filter(|x| !matches!(x, Slot::Idle)).count();
+            s.open.max(in_use) as u64
+        } else {
+            capacity
+        };
+        let off = capacity - available;
         let (busy, blocked, failed) = if s.off_shift {
             (0, 0, 0)
         } else if s.is_up() {
@@ -2523,7 +2664,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                 0,
             )
         } else {
-            (0, 0, capacity)
+            (0, 0, available)
         };
         [
             off,
@@ -2614,9 +2755,16 @@ impl<'a, O: Observer> Sim<'a, O> {
                 .set(now, f.vehicles.len() as u64 - count(Phase::Idle));
             f.empty.set(now, count(Phase::ToPickup));
         }
-        for r in &mut self.resources {
+        for (r, spec) in self.resources.iter_mut().zip(&self.spec.resources) {
             r.busy.set(now, u64::from(r.in_use));
-            r.off.set(now, u64::from(r.off_shift));
+            // With a capacity by time of day: units off duty, of the most
+            // there are (units finishing a part count as on duty).
+            let off = match spec.capacity_by_time {
+                Some(_) if r.off_shift => spec.capacity,
+                Some(_) => spec.capacity - r.capacity.max(r.in_use).min(spec.capacity),
+                None => u32::from(r.off_shift),
+            };
+            r.off.set(now, u64::from(off));
             r.overtime.set(now, u64::from(r.closing));
         }
     }
@@ -2805,11 +2953,19 @@ impl<'a, O: Observer> Sim<'a, O> {
                 .resources
                 .iter()
                 .zip(&self.spec.resources)
-                .map(|(r, spec)| ResourceResult {
-                    // Of the time it's on shift (all the time without a schedule).
-                    busy: r.busy.mean() / f64::from(spec.capacity) / working_share(r.off.mean()),
-                    off_shift: r.off.mean(),
-                    overtime: r.overtime.mean(),
+                .map(|(r, spec)| {
+                    // With a capacity by time of day, off shift is the share
+                    // of units off duty, so busy is of the units on duty.
+                    let off_shift = match spec.capacity_by_time {
+                        Some(_) => r.off.mean() / f64::from(spec.capacity),
+                        None => r.off.mean(),
+                    };
+                    ResourceResult {
+                        // Of the time it's on shift (all the time without a schedule).
+                        busy: r.busy.mean() / f64::from(spec.capacity) / working_share(off_shift),
+                        off_shift,
+                        overtime: r.overtime.mean(),
+                    }
                 })
                 .collect(),
             sinks: self
