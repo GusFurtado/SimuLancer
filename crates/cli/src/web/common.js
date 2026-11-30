@@ -114,10 +114,12 @@ function graphOf(tree) {
 }
 
 /** How many units a server is drawn as: one per batch (or part) it works on at
- *  once. A capacity that isn't a number yet counts as one. */
+ *  once; with a capacity by time of day, the most it ever has. A capacity
+ *  that isn't a number yet counts as one. */
 function unitsOf(capacity, batch) {
   const b = Number(batch) > 0 ? Number(batch) : 1;
-  const c = capacity === undefined || capacity === null ? b : Number(capacity);
+  const most = capacity && typeof capacity === "object" ? Math.max(...Object.values(capacity).map(Number)) : capacity;
+  const c = most === undefined || most === null ? b : Number(most);
   return Number.isFinite(c) ? Math.max(1, Math.floor(c / b)) : 1;
 }
 

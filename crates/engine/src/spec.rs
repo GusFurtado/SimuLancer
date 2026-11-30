@@ -139,7 +139,10 @@ impl Expr {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Resource {
     pub name: String,
+    /// Units; with `capacity_by_time`, the most there are at any time.
     pub capacity: u32,
+    /// Units that change with the time of day; `None` is always `capacity`.
+    pub capacity_by_time: Option<CapacityProfile>,
     /// Index into [`Spec::schedules`]; `None` is always available.
     pub schedule: Option<usize>,
     /// Servers served first when units come back, highest priority first
@@ -214,6 +217,54 @@ impl Schedule {
                     .min()
                     .map(|b| base + week + b)
             })?;
+        Some(SimTime::from_micros(next))
+    }
+}
+
+/// A capacity that changes with the time of day, the same every day.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CapacityProfile {
+    /// (start, end, capacity) as offsets from midnight: sorted, not
+    /// overlapping, within one day. The capacity is zero outside them.
+    pub periods: Vec<(SimTime, SimTime, u32)>,
+}
+
+impl CapacityProfile {
+    pub const DAY: SimTime = SimTime::from_micros(24 * 3600 * 1_000_000);
+
+    /// The capacity at `t`.
+    pub fn at(&self, t: SimTime) -> u32 {
+        let w = SimTime::from_micros(t.as_micros().rem_euclid(Self::DAY.as_micros()));
+        self.periods
+            .iter()
+            .find(|&&(s, e, _)| s <= w && w < e)
+            .map_or(0, |&(_, _, c)| c)
+    }
+
+    /// The most it ever is.
+    pub fn max(&self) -> u32 {
+        self.periods.iter().map(|p| p.2).max().unwrap_or(0)
+    }
+
+    /// The first time after `t` at which the capacity changes, if it ever does.
+    pub fn next_change(&self, t: SimTime) -> Option<SimTime> {
+        let day = Self::DAY.as_micros();
+        let value = |b: i64| self.at(SimTime::from_micros(b));
+        // Boundaries within the day where the value really changes.
+        let mut changes: Vec<i64> = self
+            .periods
+            .iter()
+            .flat_map(|&(s, e, _)| [s.as_micros(), e.as_micros() % day])
+            .filter(|&b| value(b) != value(b - 1))
+            .collect();
+        changes.sort_unstable();
+        changes.dedup();
+        let w = t.as_micros().rem_euclid(day);
+        let base = t.as_micros() - w;
+        let next = match changes.iter().find(|&&b| b > w) {
+            Some(&b) => base + b,
+            None => base + day + *changes.first()?,
+        };
         Some(SimTime::from_micros(next))
     }
 }
@@ -373,7 +424,10 @@ pub enum WhenBlocked {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Server {
     pub name: String,
+    /// Slots; with `capacity_by_time`, the most there are at any time.
     pub capacity: u32,
+    /// Slots open by time of day; `None` is always `capacity`.
+    pub capacity_by_time: Option<CapacityProfile>,
     pub process_time: PerType<Distribution>,
     /// Resource units needed to process a part: (index into
     /// [`Spec::resources`], units), all taken at once.

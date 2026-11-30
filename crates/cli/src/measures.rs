@@ -122,9 +122,11 @@ fn costs(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) -> Vec<M
         vehicles,
         conveyors,
     } = &outputs.costs;
-    // Units of capacity; the shares of all time working (on shift or in
-    // overtime) and in overtime; the share of working time busy; hours
-    // measured.
+    // Units of capacity (the most there are, with a capacity by time of
+    // day); the shares of their unit-time on duty (on shift or in overtime)
+    // and on duty in overtime; the share of on-duty time busy; hours
+    // measured. With a capacity by time of day, off shift counts the units
+    // off duty, so each period is charged for the units it has.
     let time_cost = |c: &TimeCost, units: f64, on: f64, overtime: f64, busy: f64, hours: f64| {
         let regular = (on - overtime).max(0.0);
         units
@@ -158,7 +160,14 @@ fn costs(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) -> Vec<M
             Box::new(move |r: &ReplicationResult| {
                 let s = &r.servers[i];
                 let hours = r.measured / 3600.0;
-                time_cost(&c, units, 1.0 - s.off_shift, s.overtime, s.busy, hours)
+                time_cost(
+                    &c,
+                    units,
+                    1.0 - s.off_shift,
+                    s.overtime_on_duty,
+                    s.busy,
+                    hours,
+                )
             }),
         ));
     }
@@ -175,7 +184,7 @@ fn costs(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) -> Vec<M
                     &c,
                     units,
                     1.0 - res.off_shift,
-                    res.overtime,
+                    res.overtime_on_duty,
                     res.busy,
                     hours,
                 )
@@ -287,19 +296,20 @@ fn collect_selected(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult
             add("server", &s.name, "blocked", Unit::Fraction, &|r| {
                 r.servers[i].blocked
             });
-            if let Some(schedule) = s.schedule {
+            // Off shift, or closed by a capacity by time of day.
+            if s.schedule.is_some() || s.capacity_by_time.is_some() {
                 add("server", &s.name, "off shift", Unit::Fraction, &|r| {
                     r.servers[i].off_shift
                 });
-                if spec.schedules[schedule].finish_work {
-                    add(
-                        "server",
-                        &s.name,
-                        "overtime per week",
-                        Unit::Seconds,
-                        &|r| r.servers[i].overtime * WEEK,
-                    );
-                }
+            }
+            if s.schedule.is_some_and(|k| spec.schedules[k].finish_work) {
+                add(
+                    "server",
+                    &s.name,
+                    "overtime per week",
+                    Unit::Seconds,
+                    &|r| r.servers[i].overtime * WEEK,
+                );
             }
             if !s.needs.is_empty() {
                 add(
@@ -333,19 +343,19 @@ fn collect_selected(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult
             add("resource", &res.name, "busy", Unit::Fraction, &|r| {
                 r.resources[i].busy
             });
-            if let Some(schedule) = res.schedule {
+            if res.schedule.is_some() || res.capacity_by_time.is_some() {
                 add("resource", &res.name, "off shift", Unit::Fraction, &|r| {
                     r.resources[i].off_shift
                 });
-                if spec.schedules[schedule].finish_work {
-                    add(
-                        "resource",
-                        &res.name,
-                        "overtime per week",
-                        Unit::Seconds,
-                        &|r| r.resources[i].overtime * WEEK,
-                    );
-                }
+            }
+            if res.schedule.is_some_and(|k| spec.schedules[k].finish_work) {
+                add(
+                    "resource",
+                    &res.name,
+                    "overtime per week",
+                    Unit::Seconds,
+                    &|r| r.resources[i].overtime * WEEK,
+                );
             }
         }
     }
@@ -619,5 +629,72 @@ experiment: { replications: 1, warmup: "1 h", run_length: "10 h", seed: 1 }
         assert!(!plain.outputs.costs.any());
         let names = collect(&plain.spec, &plain.outputs, &[]);
         assert!(names.iter().all(|m| !m.name.contains("cost")));
+    }
+
+    #[test]
+    fn costs_follow_a_capacity_by_time_of_day() {
+        // Three operators 08:00-12:00 and one 12:00-16:00, on weekdays,
+        // finishing the work in hand. Nothing needs them, so there's no
+        // overtime: 16 unit-hours a day, 5 days, at 10 an hour.
+        let yaml = |extra: &str| {
+            format!(
+                r#"
+format: simulancer/0.1
+name: staffed
+schedules:
+  day: {{ shifts: ["08:00-16:00"], days: [mon, tue, wed, thu, fri], finish_work: true }}
+entities: {{ part: {{}} }}
+resources:
+  operator:
+    capacity: {{ "08:00-12:00": 3, "12:00-16:00": 1 }}
+    schedule: day
+    cost: {{ per_hour: 10, overtime_per_hour: 100 }}
+sources:
+  arrivals: {{ creates: part, interarrival: "1 h"{extra} }}
+servers:
+  machine: {{ process_time: "50 min"{extra} }}
+queues:
+  q_in: {{ from: arrivals, to: machine }}
+  q_out: {{ from: machine, to: done }}
+sinks:
+  done: {{}}
+experiment: {{ replications: 1, run_length: "7 d", seed: 1 }}
+outputs: {{ throughput_per: week }}
+"#
+            )
+        };
+        let run = |yaml: &str| {
+            let model = simulancer_model::load_str(yaml).unwrap();
+            let result =
+                simulancer_engine::simulate(&model.spec, 1, &mut simulancer_engine::NoTrace);
+            let measures = collect(&model.spec, &model.outputs, std::slice::from_ref(&result));
+            (value(&measures, "operator", "cost"), result)
+        };
+        let (cost, _) = run(&yaml(""));
+        assert!((cost - 10.0 * 16.0 * 5.0).abs() < 1e-6, "{cost}");
+
+        // Now the machine needs one for 70 min, so the day's last part runs
+        // past 16:00 with one unit on duty (the shift ended with one), and
+        // overtime is charged for that unit, not for three.
+        let busy = yaml("").replace(
+            "machine: { process_time: \"50 min\" }",
+            "machine: { process_time: \"70 min\", needs: { operator: 1 }, schedule: day }",
+        );
+        let (cost, result) = run(&busy);
+        let r = &result.resources[0];
+        assert!(r.overtime > 0.0, "no overtime");
+        assert!(
+            (r.overtime_on_duty - r.overtime / 3.0).abs() < 1e-12,
+            "{} vs {}",
+            r.overtime_on_duty,
+            r.overtime
+        );
+        let week_hours = 168.0;
+        let regular = 10.0 * 16.0 * 5.0;
+        let overtime = 100.0 * r.overtime * week_hours;
+        assert!(
+            (cost - regular - overtime).abs() < 1e-6,
+            "{cost} vs {regular} + {overtime}"
+        );
     }
 }

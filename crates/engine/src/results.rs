@@ -54,6 +54,9 @@ pub struct ServerResult {
     /// Share of all time worked after a shift ended, finishing the work in
     /// hand (`finish_work`).
     pub overtime: f64,
+    /// Share of the capacity's unit-time on duty in overtime: `overtime`
+    /// itself unless the capacity varies by time of day. For costs.
+    pub overtime_on_duty: f64,
     /// Setups for another part type, and the share of working time they
     /// took (part of `busy`).
     pub changeovers: u64,
@@ -69,6 +72,9 @@ pub struct ResourceResult {
     pub off_shift: f64,
     /// Share of all time worked after a shift ended (`finish_work`).
     pub overtime: f64,
+    /// Share of the capacity's unit-time on duty in overtime: `overtime`
+    /// itself unless the capacity varies by time of day. For costs.
+    pub overtime_on_duty: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]

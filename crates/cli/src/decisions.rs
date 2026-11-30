@@ -814,6 +814,35 @@ results:
     }
 
     #[test]
+    fn a_number_decision_can_set_one_period_of_a_capacity() {
+        const STAFFED: &str =
+            "resources:\n  staff:\n    capacity: { \"09:00-12:00\": 2, \"12:00-14:00\": 3 }\n";
+        let file = yaml(
+            "decisions:\n  morning: { label: Morning, path: resources.staff.capacity.09:00-12:00, min: 1, max: 4 }\n  lunch: { label: Lunch, path: resources.staff.capacity.12:00-14:00, min: 1, max: 6 }",
+        );
+        let measures = measures();
+        let (exposed, problems) = read(
+            file["decisions"].as_object().unwrap(),
+            &[],
+            Some(&Target {
+                source: STAFFED,
+                measures: &measures,
+                try_changes: &|_| Ok(()),
+                words: &Words::default(),
+            }),
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(exposed.decisions[1].current, json!(3.0));
+        let changes = exposed
+            .changes_for(json!({ "lunch": 5 }).as_object().unwrap())
+            .unwrap();
+        assert_eq!(
+            Value::Object(changes),
+            json!({ "resources.staff.capacity.12:00-14:00": 5 })
+        );
+    }
+
+    #[test]
     fn default_results_are_what_sinks_deliver() {
         let (exposed, problems) = read_with("decisions: {}", &[]);
         assert!(problems.is_empty());

@@ -970,7 +970,7 @@ function diagram(tree) {
       onpointerdown: e => startConnectDrag(e, name),
     }, svg("title", {}, `Drag to connect ${name} to the next object`)));
     root.append(node);
-    const capacity = section === "servers" ? Number(tree.servers[name]?.capacity) || 1 : 1;
+    const capacity = section === "servers" ? maxCapacity(tree.servers[name]?.capacity) : 1;
     root.append(svg("text", { x: box.x + box.w / 2, y: box.y - 0.35, "text-anchor": "middle", "font-size": 0.7 },
       name + (capacity > 1 && !look.units ? ` ×${capacity}` : "") + (changedObj(section, name) ? " •" : "")));
   }
@@ -980,7 +980,7 @@ function diagram(tree) {
   for (const [r, crew] of Object.entries(layout.crews || {})) {
     if (!tree.resources?.[r]) continue;
     const look = artFor("resources", crew.model);
-    const n = Math.min(Math.max(1, Math.floor(Number(tree.resources[r].capacity)) || 1), MAX_CREW);
+    const n = Math.min(Math.max(1, Math.floor(maxCapacity(tree.resources[r].capacity))), MAX_CREW);
     const g = svg("g", {
       class: "crew", "data-crew": r, "data-model": look.kind,
       onclick: e => {
@@ -1395,7 +1395,9 @@ function panel(tree) {
     case "servers":
       return el("div", {}, header,
         kindField(tree, p),
-        field(say("Capacity (parts at once)"), `${p}.capacity`, "int", [], node.batch ? `${node.batch} (one batch)` : "1 (default)"),
+        capacityByTimeField({ path: `${p}.capacity`, label: say("Capacity (parts at once)"),
+          placeholder: node.batch ? `${node.batch} (one batch)` : "1 (default)", fixedOnly: !!node.batch,
+          hint: say("Outside these periods it takes no new parts; one in process when its slot closes is finished first.") }),
         processTime(tree, p),
         changeoverField(tree, p),
         splitField(tree, p),
@@ -1464,34 +1466,87 @@ function arrivalsField(tree, p) {
   if (!profile) return el("div", {}, mode, distField("Time between arrivals", `${p}.interarrival`));
   const path = `${p}.arrivals_per_hour`;
   const rows = Object.entries(profile);
-  const write = entries => setChange(path, Object.fromEntries(entries));
-  const error = errorFor(path) || errorFor(p);
-  const perDay = rows.reduce((sum, [period, rate]) => {
-    const m = period.match(/^(\d\d):(\d\d)-(\d\d):(\d\d)$/);
-    if (!m) return sum;
-    let hours = (Number(m[3]) * 60 + Number(m[4]) - Number(m[1]) * 60 - Number(m[2])) / 60;
-    if (hours <= 0) hours += 24;
-    return sum + hours * Number(rate);
-  }, 0);
+  const perDay = rows.reduce((sum, [period, rate]) => sum + periodHours(period) * Number(rate), 0);
   return el("div", {}, mode,
-    el("div", { class: `field profile${isChanged(path) ? " changed" : ""}${error ? " error" : ""}`, id: "profile" },
-      el("label", {}, "Arrivals per hour, by time of day (every day)",
-        isChanged(path) ? el("button", { class: "reset", onclick: () => resetChange(path), title: "Back to the base model's value" }, "reset") : null),
-      ...rows.map(([period, rate], i) => el("div", { class: "row", style: "margin-bottom: 4px; align-items: center" },
+    periodsField({
+      path, rows, id: "profile", addId: "add-period", error: errorFor(path) || errorFor(p),
+      label: "Arrivals per hour, by time of day (every day)", valueLabel: "Arrivals per hour",
+      newValue: 30, hint: say(`About ${Math.round(perDay)} parts a day. Outside these periods, none arrive.`),
+    }));
+}
+
+/** How long a period of the day (`08:00-12:00`) lasts, in hours; one that
+ *  ends at or before its start runs past midnight. 0 if it isn't one. */
+function periodHours(period) {
+  const m = period.match(/^(\d\d):(\d\d)-(\d\d):(\d\d)$/);
+  if (!m) return 0;
+  let hours = (Number(m[3]) * 60 + Number(m[4]) - Number(m[1]) * 60 - Number(m[2])) / 60;
+  if (hours <= 0) hours += 24;
+  return hours;
+}
+
+/** Periods of the day with a number each, `{ "08:00-12:00": 60 }`: the one
+ *  control for anything that changes with the time of day (arrivals per
+ *  hour, capacities). `expose` labels each period's number so it can be
+ *  made a decision. */
+function periodsField({ path, rows, id, addId, error, label, valueLabel, newValue, hint, expose }) {
+  const write = entries => setChange(path, Object.fromEntries(entries));
+  return el("div", { class: `field profile${isChanged(path) ? " changed" : ""}${error ? " error" : ""}`, id },
+    el("label", {}, label,
+      isChanged(path) ? el("button", { class: "reset", onclick: () => resetChange(path), title: "Back to the base model's value" }, "reset") : null),
+    ...rows.map(([period, value], i) => el("div", {},
+      el("div", { class: "row", style: "margin-bottom: 4px; align-items: center" },
         el("input", { value: period, "aria-label": "Period", "data-period": i,
           onchange: e => write(rows.map(([k, v], j) => j === i ? [e.target.value.trim(), v] : [k, v])) }),
-        el("input", { value: rate, inputmode: "decimal", "aria-label": "Arrivals per hour", "data-rate": i, style: "max-width: 90px",
+        el("input", { value, inputmode: "decimal", "aria-label": valueLabel, "data-value": i, style: "max-width: 90px",
           onchange: e => write(rows.map(([k, v], j) => j === i ? [k, Number(e.target.value)] : [k, v])) }),
-        el("button", { style: "flex: 0", disabled: rows.length < 2 ? true : null, onclick: () => write(rows.filter((_, j) => j !== i)) }, "Remove"))),
-      el("button", { class: "link", id: "add-period", style: "padding: 2px 0",
+        el("button", { style: "flex: 0", disabled: rows.length < 2 ? true : null, onclick: () => write(rows.filter((_, j) => j !== i)) }, "Remove")),
+      expose && !period.includes(".") ? exposeButton(`${expose} ${period}`, `${path}.${period}`, value, null) : null)),
+    el("button", { class: "link", id: addId, style: "padding: 2px 0",
+      onclick: () => {
+        const last = rows.length ? rows[rows.length - 1][0].split("-")[1] : "08:00";
+        const [h, m] = (last || "08:00").split(":").map(Number);
+        const end = `${String(Math.min(24, (h || 0) + 2)).padStart(2, "0")}:${String(m || 0).padStart(2, "0")}`;
+        write([...rows, [`${last}-${end}`, rows.length ? rows[rows.length - 1][1] : newValue]]);
+      } }, "+ Period"),
+    el("div", { class: "hint", style: "margin-top: 4px" }, hint),
+    error ? el("div", { class: "message" }, error.message) : null);
+}
+
+/** The most a capacity ever is: the number, or the largest of its periods. */
+function maxCapacity(value, fallback = 1) {
+  if (value && typeof value === "object") {
+    const values = Object.values(value).map(Number).filter(n => Number.isFinite(n));
+    return values.length ? Math.max(...values) : fallback;
+  }
+  return Number(value) || fallback;
+}
+
+/** A server's or resource's capacity: one number, or one per period of the
+ *  day (none outside them) with the periods control the sources use. A
+ *  link under the number offers the periods, so a simple model looks the
+ *  same. `fixedOnly` keeps it a number (batch servers). */
+function capacityByTimeField({ path, label, placeholder, hint, fixedOnly }) {
+  const value = getAt(currentTree(), path);
+  const byTime = value !== null && typeof value === "object";
+  const key = path.replace(/\W/g, "-");
+  if (!byTime) {
+    const number = field(label, path, "int", [], placeholder);
+    if (fixedOnly) return number;
+    return el("div", {}, number,
+      el("button", { class: "link", id: `f-${key}-by-time`, style: "padding: 0 0 8px",
         onclick: () => {
-          const last = rows.length ? rows[rows.length - 1][0].split("-")[1] : "08:00";
-          const [h, m] = (last || "08:00").split(":").map(Number);
-          const end = `${String(Math.min(24, (h || 0) + 2)).padStart(2, "0")}:${String(m || 0).padStart(2, "0")}`;
-          write([...rows, [`${last}-${end}`, 30]]);
-        } }, "+ Period"),
-      el("div", { class: "hint", style: "margin-top: 4px" }, say(`About ${Math.round(perDay)} parts a day. Outside these periods, none arrive.`)),
-      error ? el("div", { class: "message" }, error.message) : null));
+          const n = maxCapacity(value);
+          setChange(path, { "08:00-12:00": n, "12:00-17:00": n });
+        } }, "Varies by time of day…"));
+  }
+  return el("div", {},
+    periodsField({
+      path, rows: Object.entries(value), id: `f-${key}-periods`, addId: `f-${key}-add-period`, error: errorFor(path),
+      label: `${label}, by time of day (every day)`, valueLabel: label, newValue: 1, hint, expose: label,
+    }),
+    el("button", { class: "link", id: `f-${key}-all-day`, style: "padding: 0 0 8px",
+      onclick: () => setChange(path, maxCapacity(value)) }, "The same all day"));
 }
 
 /** A restocking source: which queue it keeps stocked, when and how much it
@@ -1758,7 +1813,8 @@ function resourcesPanel(tree) {
       el("div", { class: "row", style: "align-items: center" },
         el("input", { value: r, "aria-label": `resource ${r}`, "data-resource": r, onchange: e => renameResource(r, e.target.value.trim()) }),
         el("button", { style: "flex: 0", onclick: () => deleteResource(r), title: `Remove ${r}` }, "Remove")),
-      field("Units available", `resources.${r}.capacity`, "int"),
+      capacityByTimeField({ path: `resources.${r}.capacity`, label: "Units available", placeholder: null,
+        hint: say("Outside these periods none are on duty; a unit busy when its period ends finishes its part first.") }),
       scheduleField(tree, `resources.${r}.schedule`, "Available"),
       resourceOrderField(tree, r),
       crewLookField(tree, r),

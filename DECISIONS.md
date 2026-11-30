@@ -966,6 +966,49 @@ The warm-up was explicit and applied, but nothing helped choose it. Every run no
 - Reviewed by the user (2026-11-28): Simio has no cloud portal for people who only use results that the user knows of, so the page doesn't mention one; nothing checks the warm-up in Simio's experiments (confirmed); distributing models isn't tied to a higher edition as far as the user knows (only student models are restricted), so the page doesn't claim it.
 
 
+## Where a feature goes in the web UI (2026-11-29)
+
+The user's concern: the pages could fill up as features are added one by one, the way commercial tools' interfaces did. The layout taken from code editors has kept things in order so far because each region has one job. So every feature has to fit a region by what it is, and a new region is a decision of its own.
+
+- **The regions:**
+  - **Activity bar and left panel** (Modeling): lists of what the model has: *Components*, *Definitions*, *Recent runs*.
+  - **The tabs in the middle** (Modeling): the model itself: *Model* (the diagram), *Decisions*, *Documentation*.
+  - **The panel on the right** (Modeling): the properties of what's selected: an object, a connection or a definition.
+  - **The diagram's own buttons:** actions on what's drawn (Delete, Undo, Redo).
+  - **The report:** every result.
+  - **The Simulation page:** for people who decide: decisions and key results, nothing else.
+- **Placement by kind:** a property goes in the panel on the right; something the model names (a schedule, a part type, a measure) is a definition; a result goes in the report and can be made a key result; an action on the diagram goes with the diagram's buttons.
+- **The Simulation page doesn't grow:** a feature shows there only as a decision or a key result.
+- **Shown when used:** advanced fields are in a closed section, or appear only once the model uses them (as *Paced lines* in Definitions). A simple model looks the same after a feature is added.
+- **One control per concept:** periods of the day, formulas, durations and distributions are edited with the same control wherever they appear.
+- **YAML first is fine:** a feature can exist only in the model file until the UI needs it (`expect:` is edited in YAML only). Saving from the Modeling page must keep what it can't edit.
+- **A new region is decided on purpose:** a new icon in the activity bar, a new tab or a new page gets its own section here saying why no existing region fits. The activity bar stays at five icons at most.
+- **Every feature issue says where it goes** in the UI before it's implemented, and the pull request shows a screenshot of it.
+
+
+## Time before the first event (fixed 2026-11-30)
+
+- **The bug:** time averages were first sampled at the first event. In a run without a warm-up whose first event comes after time 0 (everything follows a schedule that starts at 08:00), the hours before it counted with the averages' starting values: on shift, nothing busy. A machine on 08:00-16:00 weekdays read 75.0% off shift instead of 76.2%, and its *busy* and *idle* were shares of a working time 8 hours too long. Found while building costs (#133) and capacity by time of day (#134).
+- **The fix:** the engine samples the state once at time 0, before the first event.
+- **Results change:** only the bank-branch template, which has no warm-up and opens at 09:45. Waits and throughputs don't move; the shares of working time do: tellers' busy 60.2% → 64.8%, advisors' 66.2% → 71.2%, and *off shift* about 1.5 points higher. The pinned copy is updated. Models with a warm-up, or with an event at time 0, give the same results.
+
+
+## Capacity by time of day (2026-11-29, issue #134)
+
+- **`capacity: { "09:00-11:00": 3, "11:00-14:00": 5 }`** on a server or a resource, in place of a number: the periods are written and checked like `arrivals_per_hour` (the same code now reads both), the same every day, zero outside them. Values are whole numbers, zero or more, and at least one is above zero. The number stays the plain form; the most a profile ever reaches is what the rest of the program sees as the capacity (slots allocated, units drawn, `validate`, `layout.json`).
+- **With a schedule,** the profile applies only on shift: the schedule says which days, the periods say how many. Different profiles per weekday weren't added, as for arrivals.
+- **A drop never interrupts work:** a slot or unit in use finishes its part, and nothing new starts until fewer are in use than the new capacity (for a server, slots are interchangeable: it starts a part when fewer than the open count are in use). Chosen over preempting because staff finish the customer in front of them, and because preemption would need rules for paused parts and units that no one asked for. A rise starts waiting parts at once (a pull, or the resource queue).
+- **`finish_work`:** while finishing the work in hand after a shift, a server or resource keeps the capacity it had just before the shift ended, so a profile whose last period ends with the shift doesn't leave the overtime with nobody. Its capacity follows the profile again at the next shift.
+- **Utilization over the capacity on duty:** at each moment, on duty = the capacity, or the slots or units in use if more (one still finishing a part after a drop counts as on duty); none off shift. *Busy* (and *blocked*, *failed*, *idle* for servers) are shares of that; *off shift* is the share of the most it ever has that wasn't on duty, so it's reported for a server or resource with a profile even without a schedule. Implemented in the same time averages as before (servers: off = largest capacity − on duty; resources with a profile: units off duty instead of a 0/1 flag), so models without a profile compute exactly what they did.
+- **Decisions:** a period's number is a path (`resources.teller.capacity.11:00-14:00`), so it can be a number decision, and a choice can replace the whole plan. The Modeling page offers **Make this a decision** next to each period. No new decision kind.
+- **Not allowed:** batch servers (a batch needs its slots at once; a drop below a batch would stall it) and a paced line's stations (capacity 1). Errors say so.
+- **Failure clocks** still pause only off a schedule's shift, not when the capacity is zero; the docs say to use a schedule for closed hours when failures wear by clock time.
+- **Modeling page:** under *Capacity* (servers) and *Units available* (resources), a link **Varies by time of day…** turns the number into the periods control the sources use (now one function, `periodsField`), starting with two periods at the current number; **The same all day** turns it back into the largest. Nothing new shows for a model that doesn't use it. The diagram draws a server's largest capacity and all of a resource's people.
+- **Animation:** not changed. Closed slots and off-duty units are drawn, idle; showing them closed would need a trace event per change and is left for later.
+- **Templates unchanged:** the bank branch could put its tellers on a profile, but that changes its pinned results and its "Tellers on duty" decision; left as it is. The shifts guide has a complete call-center model with agents by time of day instead (loaded by the docs test).
+- **Tested** (`crates/engine/tests/capacity_by_time.rs`): profile values and changes (past midnight, no change where two periods have the same value); a profile that never changes gives exactly the results of the plain number; a slot that closes finishes its part first; units off duty hand out nothing until more come on; utilization and off shift as shares of the capacity on duty (50% and 25% in a 2-then-4 day, servers and resources); waits match Erlang C period by period within 5% (c = 2 then 3, 12 h periods); after a `finish_work` shift the work in hand keeps the shift's capacity (identical to a fixed capacity); the errors. Also a scenario changing one period, a decision on one period, and the Modeling page's periods editor in the browser test. Every example's pinned results are unchanged.
+
+
 ## Costs (2026-11-29, issue #133)
 
 - **Rates on the objects** (`cost:` on sources, servers, queues, vehicles and resources), as plain numbers. Servers, resources and vehicles take `per_hour` (each unit, on shift, busy or not), `busy_per_hour` (on top, while busy) and, except vehicles (no schedule), `overtime_per_hour` (defaults to `per_hour`). Sources take `per_part` (each part that comes in: lost arrivals don't count; deliveries, when restocking) and, when restocking, `per_order`. Queues take `per_part_hour` (holding stock, or a customer's wait). A rate an object doesn't take is an error that lists the ones it does.
@@ -976,6 +1019,6 @@ The warm-up was explicit and applied, but nothing helped choose it. Every run no
 - **Rates are numbers in the model,** not formulas, so any rate can already be a decision (a number at a path), and scenarios change them like anything else.
 - **No currency setting:** one currency for the whole model, unnamed. Results show plain numbers; a key result's label can name the currency. Chosen over an `outputs.currency` that every formatter (terminal, report, the Simulation page's sentences) would have to carry.
 - **Modeling page:** a closed *Cost* section at the end of the panel on the right for sources, servers and queues, and under each resource and vehicle fleet in Definitions, following *shown when used*: it opens by itself once a rate is set, and its title counts the rates. Overtime is offered only when the object's schedule has `finish_work`. The first rate adds the whole `cost` map (a change can't add a key under a map that isn't there), and clearing the last one removes it. Each rate has *Make this a decision* (once the model with the rate is saved, since a decision's path must exist).
+- **With a capacity by time of day** (#134), `per_hour` is charged on the units on duty in each period, not the most there are: *off shift* already counts the units off duty. Overtime is charged on the units on duty while finishing (the capacity the shift ended with), from a time average the engine keeps for costs (`overtime_on_duty`, equal to `overtime` without a profile).
 - **Report:** total cost and cost per part as headline tiles, and a *What it costs* section with each object's cost and share of the total.
 - **Left out:** per-use costs (each time a resource is seized), costs by part type, value-added and non-value-added time, conveyor and transport costs (other than through their vehicles), fixed costs that don't scale with capacity, and a cost breakdown per object (idle and busy separately). Each can be added as a rate or a measure without changing these.
-- **Found on the way, not fixed:** with no warm-up, *off shift* for servers and resources counts the time from Monday 00:00 to their first shift as on shift (the bank template: 79.8% instead of 81.2%, the 9.75 h before its first Monday opens), apparently because the time average isn't sampled at time 0. Their cost then includes those hours. With a warm-up past the first shift's start it's exact. It's an engine fix of its own, and it would move pinned results.
