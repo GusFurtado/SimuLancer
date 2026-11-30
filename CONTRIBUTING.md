@@ -35,6 +35,7 @@ CI runs all of these, plus `simulancer validate` on every example. Run fmt and c
 - **Say what you checked**: which tests, and screenshots for anything visible in the web pages or the report.
 - **Docs in the same pull request.** A new key in the model format goes in [Model files](docs/models.md); a new result in [Results](docs/results.md); a new route in [HTTP API](docs/api.md). If it changes the status of a row in [Why open source](docs/why/index.md), update the row.
 - **Design decisions go in [`DECISIONS.md`](DECISIONS.md)**: what was chosen, what was rejected and why. Read the relevant section before changing how something works; many "why not just..." questions are answered there.
+- **New features in the web pages fit an existing region** (a property, a definition, a result...): see *Where a feature goes in the web UI* in `DECISIONS.md`. Say where it goes in the issue before building it.
 - **No new dependencies without a reason.** The engine has none on purpose (its random numbers and statistics are its own, so results don't change with a dependency's version). The web pages load nothing from the internet: no npm, no CDN, no web fonts.
 - **Commit messages:** a plain subject line in the imperative, then what changed and why.
 

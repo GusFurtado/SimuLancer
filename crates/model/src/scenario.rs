@@ -138,6 +138,7 @@ pub fn merge(scenario: &Scenario, base_source: &str) -> Result<Merged, LoadError
 const SECTIONS: &[&str] = &[
     "units",
     "entities",
+    "attributes",
     "sources",
     "servers",
     "conveyors",
