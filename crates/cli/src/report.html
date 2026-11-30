@@ -177,6 +177,11 @@ function formatFor(m) {
     case "parts/working h": return { scale: 1, decimals: 1, suffix: " /working h" };
     case "parts/day": return { scale: 1, decimals: 1, suffix: " /day" };
     case "parts/week": return { scale: 1, decimals: 0, suffix: " /week" };
+    case "cost": return { scale: 1, decimals: 2, suffix: "" };
+    case "cost/h": return { scale: 1, decimals: 2, suffix: " /h" };
+    case "cost/working h": return { scale: 1, decimals: 2, suffix: " /working h" };
+    case "cost/day": return { scale: 1, decimals: 2, suffix: " /day" };
+    case "cost/week": return { scale: 1, decimals: 0, suffix: " /week" };
     case "s":
       if (mean >= 7200) return { scale: 1 / 3600, decimals: 2, suffix: " h" };
       if (mean >= 120) return { scale: 1 / 60, decimals: 2, suffix: " min" };
@@ -275,6 +280,8 @@ function headlineTiles() {
     const m = measure("source", s.name, "blocked") ?? measure("source", s.name, "lost");
     if (m) picks.push([m, m.measure === "lost" ? `Arrivals lost · ${s.name}` : `Source stopped · ${s.name}`]);
   }
+  picks.push([measure("model", "model", "total cost"), "Total cost"]);
+  picks.push([measure("model", "model", "cost per part"), words("Cost per part shipped")]);
   const tiles = picks.filter(([m]) => m).map(([m, label]) => el("div", { class: "card tile" },
     el("div", { class: "label" }, label),
     el("div", { class: "value" }, fmt(m, m.mean)),
@@ -488,6 +495,45 @@ function queues(container) {
           [`${fmt(mean, mean.mean)} ${ci(mean)}`, `${c.name} · mean waiting`, "var(--accent)"],
           ...(wait && wait.mean !== null ? [[`${fmt(wait, wait.mean)} ${ci(wait)}`, "waiting time"]] : []),
         ]);
+        chart.append(bar);
+      }
+      rows.append(el("div", {}, label, chart));
+    }
+  };
+  draw();
+  addEventListener("resize", draw);
+}
+
+function costs(container) {
+  const total = measure("model", "model", "total cost");
+  if (!total) return;
+  const list = data.measures.filter(m => m.measure === "cost" && m.object_type !== "model");
+  const rows = el("div", { class: "rows" });
+  container.append(el("section", {},
+    el("h2", {}, "What it costs"),
+    el("p", { class: "note" }, words(
+      "Each object's cost from its cost rates, over the time measured, and its share of the total. " +
+      "Units of capacity cost per hour on shift whether busy or not, more when busy, and at the overtime rate after a shift; " +
+      "parts cost as they arrive and while they wait. The total over the parts shipped is the cost per part.")),
+    el("div", { class: "card" }, rows)));
+
+  const draw = () => {
+    rows.replaceChildren();
+    const width = rows.clientWidth;
+    const top = Math.max(...list.map(m => m.mean ?? 0), 0) || 1;
+    for (const m of list) {
+      const share = total.mean ? (m.mean ?? 0) / total.mean : 0;
+      const label = el("div", { class: "row-label" },
+        el("span", {}, el("strong", {}, m.object), ` ${m.object_type}`),
+        el("span", {}, `${fmt(m, m.mean)} · ${(share * 100).toFixed(1)}% of the total`));
+      const h = 12;
+      const chart = svg("svg", { height: h, viewBox: `0 0 ${width} ${h}`, role: "img",
+        "aria-label": `${m.object}: ${fmt(m, m.mean)}, ${(share * 100).toFixed(1)}% of the total cost` });
+      chart.append(svg("rect", { x: 0, y: 0, width, height: h, rx: 4, fill: "var(--track)" }));
+      const w = Math.max(0, Math.min(1, (m.mean ?? 0) / top)) * width;
+      if (w > 0) {
+        const bar = svg("rect", { x: 0, y: 0, width: Math.max(w, 8), height: h, rx: 4, fill: "var(--accent)" });
+        hoverable(bar, () => [[`${fmt(m, m.mean)} ${ci(m)}`, `${m.object} · cost`, "var(--accent)"]]);
         chart.append(bar);
       }
       rows.append(el("div", {}, label, chart));
@@ -713,7 +759,7 @@ function fullTable(container) {
     const key = `${m.object_type} ${m.object}`;
     if (key !== group) {
       group = key;
-      tbody.append(el("tr", {}, el("td", { class: "group", colspan: 7 }, key)));
+      tbody.append(el("tr", {}, el("td", { class: "group", colspan: 7 }, m.object_type === "model" ? "whole model" : key)));
     }
     tbody.append(el("tr", {},
       el("td", {}, ""), el("td", {}, words(m.measure)),
@@ -744,6 +790,7 @@ ownMeasures(app);
 serverStates(app);
 queues(app);
 conveyors(app);
+costs(app);
 variation(app);
 warmupCheck(app);
 replicationsCheck(app);

@@ -51,7 +51,11 @@ pub fn comparison_table(comparisons: &[Comparison]) -> String {
 }
 
 fn group_row(m: &Measure, columns: usize) -> Vec<String> {
-    let mut row = vec![format!("{} {}", m.object_type, m.object)];
+    let mut row = vec![if m.object_type == "model" {
+        "whole model".to_string()
+    } else {
+        format!("{} {}", m.object_type, m.object)
+    }];
     row.resize(columns, String::new());
     row
 }
@@ -110,6 +114,11 @@ impl Format {
             Unit::PartsPerWorkingHour => (1.0, 1, " /working h"),
             Unit::PartsPerDay => (1.0, 1, " /day"),
             Unit::PartsPerWeek => (1.0, 0, " /week"),
+            Unit::Money => (1.0, 2, ""),
+            Unit::MoneyPerHour => (1.0, 2, " /h"),
+            Unit::MoneyPerWorkingHour => (1.0, 2, " /working h"),
+            Unit::MoneyPerDay => (1.0, 2, " /day"),
+            Unit::MoneyPerWeek => (1.0, 0, " /week"),
             Unit::Seconds => match mean.abs() {
                 m if m >= 2.0 * 3600.0 => (1.0 / 3600.0, 2, " h"),
                 m if m >= 120.0 => (1.0 / 60.0, 2, " min"),

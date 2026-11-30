@@ -6,10 +6,11 @@ use std::collections::HashMap;
 use serde_saphyr::Spanned;
 use simulancer_engine::SimTime;
 use simulancer_engine::spec::{
-    Arrivals, Attribute, Changeover, ConnectionKind, Conveyor, Count, Distribution, Experiment,
-    Expr, Failure, FailureClock, Fleet, InputRule, MAX_ATTRIBUTES, MAX_CARRIED, MAX_TIMED, Measure,
-    MeasureKind, Node, OnFailure, OrderQuantity, PacedLine, PartFilter, PerType, Place, QueueOrder,
-    Resource, Restock, Routing, Schedule, Server, ServerKind, Sink, Source, Spec, WhenBlocked,
+    Arrivals, Attribute, CapacityProfile, Changeover, ConnectionKind, Conveyor, Count,
+    Distribution, Experiment, Expr, Failure, FailureClock, Fleet, InputRule, MAX_ATTRIBUTES,
+    MAX_CARRIED, MAX_TIMED, Measure, MeasureKind, Node, OnFailure, OrderQuantity, PacedLine,
+    PartFilter, PerType, Place, QueueOrder, Resource, Restock, Routing, Schedule, Server,
+    ServerKind, Sink, Source, Spec, WhenBlocked,
 };
 
 use crate::ThroughputPer;
@@ -18,7 +19,11 @@ use crate::expr::{constant, parse_time_distribution};
 use crate::formula::{self, Kind as FormulaKind, Names};
 use crate::raw::{self, RawModel, Scalar};
 use crate::units::{DefaultUnits, Dimension, convert_number, parse_quantity};
-use crate::{FORMAT, Model, Outputs, Words};
+use crate::{Costs, FORMAT, Model, Outputs, PartCost, TimeCost, Words};
+
+/// Periods of the day as (start, end, value, where it's written), in
+/// seconds from midnight.
+type DayPeriods<'a> = Vec<(f64, f64, f64, &'a Spanned<String>)>;
 
 pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
     let mut b = Builder::default();
@@ -494,12 +499,9 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
     let mut resources = Vec::new();
     for (name, r) in &raw.resources.0 {
         let schedule = b.schedule_ref(name, &r.schedule, &schedule_names).flatten();
-        if r.capacity.value == 0 {
-            b.error(
-                &r.capacity,
-                format!("resource `{}` needs a capacity of at least 1", name.value),
-            );
-        }
+        let (capacity, capacity_by_time) = b
+            .capacity(&format!("resource `{}`", name.value), &r.capacity)
+            .unwrap_or((0, None));
         let mut order = Vec::new();
         for server in r.order.iter().flat_map(|o| &o.value) {
             let needs_it =
@@ -529,7 +531,8 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
         }
         resources.push(Resource {
             name: name.value.clone(),
-            capacity: r.capacity.value,
+            capacity,
+            capacity_by_time,
             schedule,
             order,
         });
@@ -538,28 +541,36 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
     let mut servers = Vec::new();
     for (i, (name, s)) in raw.servers.0.iter().enumerate() {
         let kind = b.server_kind(name, s, &types);
+        let mut capacity_by_time = None;
         let capacity = match &s.capacity {
-            Some(c) if c.value == 0 => {
-                b.error(
-                    c,
-                    format!("server `{}` needs a capacity of at least 1", name.value),
-                );
-                None
-            }
-            Some(c) => {
-                if let Some(ServerKind::Batch(n)) = kind
-                    && c.value % n != 0
-                {
+            Some(c) => match b.capacity(&format!("server `{}`", name.value), c) {
+                Some((_, Some(_))) if matches!(kind, Some(ServerKind::Batch(_))) => {
                     b.error(
                         c,
                         format!(
-                            "server `{}` processes batches of {n}, so its capacity must be a multiple of {n}",
+                            "server `{}` processes batches, so its capacity can't change with the time of day",
                             name.value
                         ),
                     );
+                    None
                 }
-                Some(c.value)
-            }
+                Some((n, profile)) => {
+                    if let Some(ServerKind::Batch(batch)) = kind
+                        && n % batch != 0
+                    {
+                        b.error(
+                            c,
+                            format!(
+                                "server `{}` processes batches of {batch}, so its capacity must be a multiple of {batch}",
+                                name.value
+                            ),
+                        );
+                    }
+                    capacity_by_time = profile;
+                    Some(n)
+                }
+                None => None,
+            },
             // A batch server holds one batch by default.
             None => Some(match kind {
                 Some(ServerKind::Batch(n)) => n,
@@ -712,6 +723,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
             servers.push(Server {
                 name: name.value.clone(),
                 capacity,
+                capacity_by_time,
                 splits_into,
                 changeover,
                 process_time,
@@ -776,7 +788,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
                 .1
                 .capacity
                 .as_ref()
-                .is_some_and(|c| c.value != 1)
+                .is_some_and(|c| !matches!(c.value, raw::RawCapacity::Fixed(1)))
                 || raw.servers.0[i].1.batch.is_some()
             {
                 b.error(&l.stations, format!("line `{}`: station `{station}` must hold one part at a time (capacity 1, no batches)", name.value));
@@ -847,6 +859,8 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
         },
     };
 
+    let costs = costs(&mut b, &raw);
+
     if !b.diagnostics.is_empty() {
         // File order; errors without a position last.
         b.diagnostics.sort_by_key(|d| {
@@ -891,6 +905,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
             event_log: raw.outputs.event_log,
             summary: raw.outputs.summary,
             throughput_per,
+            costs,
         },
     })
 }
@@ -905,6 +920,123 @@ fn draws(e: &Expr) -> bool {
             false
         }
     }
+}
+
+/// The `cost:` of each object: only the rates that apply to it, each a
+/// number of zero or more.
+fn costs(b: &mut Builder, raw: &RawModel) -> Costs {
+    use raw::RawCost;
+    const TIME: &[&str] = &["per_hour", "busy_per_hour", "overtime_per_hour"];
+    // Vehicles have no schedule, so no overtime.
+    const FLEET: &[&str] = &["per_hour", "busy_per_hour"];
+    fn rates(c: &RawCost) -> [(&'static str, &Option<Spanned<f64>>); 6] {
+        [
+            ("per_hour", &c.per_hour),
+            ("busy_per_hour", &c.busy_per_hour),
+            ("overtime_per_hour", &c.overtime_per_hour),
+            ("per_part", &c.per_part),
+            ("per_order", &c.per_order),
+            ("per_part_hour", &c.per_part_hour),
+        ]
+    }
+    // The rates set, checked against what this kind of object takes.
+    let read = |b: &mut Builder, what: &str, name: &str, c: &RawCost, allowed: &[&str]| {
+        let mut ok = true;
+        for (key, rate) in rates(c) {
+            let Some(rate) = rate else { continue };
+            if !allowed.contains(&key) {
+                b.error(
+                    rate,
+                    format!(
+                        "{what} `{name}` has no `{key}` cost: its `cost` takes {}",
+                        allowed
+                            .iter()
+                            .map(|k| format!("`{k}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                );
+                ok = false;
+            } else if !(rate.value.is_finite() && rate.value >= 0.0) {
+                b.error(
+                    rate,
+                    format!("{what} `{name}`: `{key}` is a cost, a number of zero or more"),
+                );
+                ok = false;
+            }
+        }
+        ok
+    };
+    let time_cost = |c: &RawCost| {
+        let per_hour = c.per_hour.as_ref().map_or(0.0, |r| r.value);
+        TimeCost {
+            per_hour,
+            busy_per_hour: c.busy_per_hour.as_ref().map_or(0.0, |r| r.value),
+            overtime_per_hour: c.overtime_per_hour.as_ref().map_or(per_hour, |r| r.value),
+        }
+    };
+    let mut costs = Costs::default();
+    for (name, s) in &raw.sources.0 {
+        let allowed: &[&str] = if s.restocks.is_some() {
+            &["per_part", "per_order"]
+        } else {
+            &["per_part"]
+        };
+        costs.sources.push(s.cost.as_ref().and_then(|c| {
+            read(b, "source", &name.value, c, allowed).then(|| PartCost {
+                per_part: c.per_part.as_ref().map_or(0.0, |r| r.value),
+                per_order: c.per_order.as_ref().map_or(0.0, |r| r.value),
+            })
+        }));
+    }
+    for (what, allowed, list, out) in [
+        (
+            "server",
+            TIME,
+            raw.servers
+                .0
+                .iter()
+                .map(|(n, s)| (n, s.cost.as_ref()))
+                .collect::<Vec<_>>(),
+            &mut costs.servers,
+        ),
+        (
+            "resource",
+            TIME,
+            raw.resources
+                .0
+                .iter()
+                .map(|(n, r)| (n, r.cost.as_ref()))
+                .collect(),
+            &mut costs.resources,
+        ),
+        (
+            "vehicles",
+            FLEET,
+            raw.vehicles
+                .0
+                .iter()
+                .map(|(n, f)| (n, f.cost.as_ref()))
+                .collect(),
+            &mut costs.vehicles,
+        ),
+    ] {
+        for (name, c) in list {
+            out.push(c.and_then(|c| read(b, what, &name.value, c, allowed).then(|| time_cost(c))));
+        }
+    }
+    // Conveyors, then queues, then transports, as in `Spec::conveyors`.
+    costs.conveyors = vec![None; raw.conveyors.0.len()];
+    for (name, q) in &raw.queues.0 {
+        costs.conveyors.push(q.cost.as_ref().and_then(|c| {
+            read(b, "queue", &name.value, c, &["per_part_hour"])
+                .then(|| c.per_part_hour.as_ref().map_or(0.0, |r| r.value))
+        }));
+    }
+    costs
+        .conveyors
+        .extend(std::iter::repeat_n(None, raw.transports.0.len()));
+    costs
 }
 
 /// Resources parts carry (`takes`): few enough, always available, given
@@ -1746,6 +1878,39 @@ impl Builder {
         source: &Spanned<String>,
         raw: &Spanned<raw::OrderedMap<f64>>,
     ) -> Option<Vec<(f64, f64, f64)>> {
+        let periods =
+            self.day_periods(raw.value.0.iter().map(|(p, r)| (p, *r)), |period, rate| {
+                (!(rate.is_finite() && rate >= 0.0)).then(|| {
+                    format!("the rate for `{period}` must be zero or more arrivals per hour")
+                })
+            })?;
+        if !periods.iter().any(|p| p.2 > 0.0) {
+            self.error(
+                raw,
+                format!(
+                    "source `{}` never has any arrivals: every rate is zero",
+                    source.value
+                ),
+            );
+            return None;
+        }
+        Some(
+            periods
+                .into_iter()
+                .map(|(s, e, r, _)| (s, e, r / 3600.0))
+                .collect(),
+        )
+    }
+
+    /// Periods of the day (`"12:00-14:00"`) with a value each, as (start,
+    /// end, value, where it's written) in seconds from midnight, sorted. A
+    /// period that runs past midnight (`"22:00-02:00"`) is split in two.
+    /// `bad_value` says what's wrong with a value, if anything.
+    fn day_periods<'a>(
+        &mut self,
+        entries: impl Iterator<Item = (&'a Spanned<String>, f64)>,
+        bad_value: impl Fn(&str, f64) -> Option<String>,
+    ) -> Option<DayPeriods<'a>> {
         let clock = |text: &str, end: bool| -> Option<f64> {
             let (h, m) = text.trim().split_once(':')?;
             let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
@@ -1754,8 +1919,7 @@ impl Builder {
         };
         let mut ok = true;
         let mut periods = Vec::new();
-        for (period, rate) in &raw.value.0 {
-            let rate = *rate;
+        for (period, value) in entries {
             let parsed = period
                 .value
                 .split_once('-')
@@ -1771,23 +1935,16 @@ impl Builder {
                 ok = false;
                 continue;
             };
-            if !(rate.is_finite() && rate >= 0.0) {
-                self.error(
-                    period,
-                    format!(
-                        "the rate for `{}` must be zero or more arrivals per hour",
-                        period.value
-                    ),
-                );
+            if let Some(message) = bad_value(&period.value, value) {
+                self.error(period, message);
                 ok = false;
                 continue;
             }
-            let per_second = rate / 3600.0;
             if start < end {
-                periods.push((start, end, per_second, period));
+                periods.push((start, end, value, period));
             } else if start > end {
-                periods.push((start, 24.0 * 3600.0, per_second, period));
-                periods.push((0.0, end, per_second, period));
+                periods.push((start, 24.0 * 3600.0, value, period));
+                periods.push((0.0, end, value, period));
             } else {
                 self.error(
                     period,
@@ -1806,17 +1963,59 @@ impl Builder {
                 ok = false;
             }
         }
-        if ok && !periods.iter().any(|p| p.2 > 0.0) {
+        ok.then_some(periods)
+    }
+
+    /// A server's or resource's `capacity`: a whole number (at least 1), or
+    /// periods of the day with a whole number each (zero outside them).
+    /// Gives the most it ever is, and the profile for periods.
+    fn capacity(
+        &mut self,
+        what: &str,
+        raw: &Spanned<raw::RawCapacity>,
+    ) -> Option<(u32, Option<CapacityProfile>)> {
+        let periods = match &raw.value {
+            raw::RawCapacity::Fixed(n) => {
+                return match u32::try_from(*n) {
+                    Ok(0) | Err(_) => {
+                        self.error(raw, format!("{what} needs a capacity of at least 1"));
+                        None
+                    }
+                    Ok(n) => Some((n, None)),
+                };
+            }
+            raw::RawCapacity::ByTime(periods) => periods,
+        };
+        if periods.is_empty() {
             self.error(
                 raw,
                 format!(
-                    "source `{}` never has any arrivals: every rate is zero",
-                    source.value
+                    "{what} needs a capacity: a number, or periods of the day with a number each"
                 ),
             );
-            ok = false;
+            return None;
         }
-        ok.then(|| periods.into_iter().map(|(s, e, r, _)| (s, e, r)).collect())
+        let periods = self.day_periods(periods.iter().map(|(p, v)| (p, *v)), |period, n| {
+            (!(n.is_finite() && n >= 0.0 && n.fract() == 0.0 && n <= f64::from(u32::MAX))).then(
+                || format!("the capacity for `{period}` must be a whole number, zero or more"),
+            )
+        })?;
+        let max = periods.iter().map(|p| p.2 as u32).max().unwrap_or(0);
+        if max == 0 {
+            self.error(
+                raw,
+                format!("{what} never has any capacity: every period's is zero"),
+            );
+            return None;
+        }
+        let micros = |secs: f64| SimTime::from_micros(secs as i64 * 1_000_000);
+        let profile = CapacityProfile {
+            periods: periods
+                .into_iter()
+                .map(|(s, e, n, _)| (micros(s), micros(e), n as u32))
+                .collect(),
+        };
+        Some((max, Some(profile)))
     }
 
     /// The index of a declared attribute, or an error at `name`.
@@ -1908,7 +2107,7 @@ impl Builder {
                     kind: Kind::Resource,
                     index,
                 }) => {
-                    let capacity = raw.resources.0[*index].1.capacity.value;
+                    let capacity = raw.resources.0[*index].1.capacity.value.max();
                     if n.value == 0 {
                         self.error(
                             n,
@@ -1918,7 +2117,7 @@ impl Builder {
                             ),
                         );
                         ok = false;
-                    } else if n.value > capacity {
+                    } else if u64::from(n.value) > capacity {
                         self.error(
                             n,
                             format!(

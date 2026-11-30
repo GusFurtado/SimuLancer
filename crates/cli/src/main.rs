@@ -27,10 +27,10 @@ use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand};
 use simulancer_engine::spec::{
-    Arrivals, BinaryOp, Changeover, Count, Distribution, Expr, InputRule, Node, OrderQuantity,
-    PerType, QueueOrder, Routing, ServerKind, Spec,
+    Arrivals, BinaryOp, CapacityProfile, Changeover, Count, Distribution, Expr, InputRule, Node,
+    OrderQuantity, PerType, QueueOrder, Routing, ServerKind, Spec,
 };
-use simulancer_engine::{NoTrace, parallel_replications, simulate};
+use simulancer_engine::{NoTrace, SimTime, parallel_replications, simulate};
 use simulancer_model::Model;
 
 /// Open-source discrete event simulation. Models are YAML files.
@@ -606,7 +606,7 @@ fn describe(path: &Path, model: &Model) -> String {
         out += &format!(
             "  {:<12} capacity {}, process {}\n",
             s.name,
-            s.capacity,
+            capacity_text(s.capacity, s.capacity_by_time.as_ref()),
             per_type(spec, &s.process_time)
         );
         if !s.needs.is_empty() {
@@ -742,7 +742,11 @@ fn describe(path: &Path, model: &Model) -> String {
                 .schedule
                 .map(|i| format!(", on schedule {}", spec.schedules[i].name))
                 .unwrap_or_default();
-            out += &format!("  {:<12} capacity {}{schedule}\n", r.name, r.capacity);
+            out += &format!(
+                "  {:<12} capacity {}{schedule}\n",
+                r.name,
+                capacity_text(r.capacity, r.capacity_by_time.as_ref())
+            );
             if !r.order.is_empty() {
                 let servers: Vec<&str> = r
                     .order
@@ -985,6 +989,33 @@ fn routing(spec: &Spec, outputs: &[usize], routing: &Routing) -> Option<String> 
                 .join("; ")
         )),
     }
+}
+
+/// A capacity, or its periods of the day: `3`, `by time of day: 09:00-12:00 3, 12:00-14:00 5`.
+fn capacity_text(capacity: u32, by_time: Option<&CapacityProfile>) -> String {
+    let Some(profile) = by_time else {
+        return capacity.to_string();
+    };
+    let clock = |t: SimTime| {
+        let minutes = t.as_micros() / 60_000_000;
+        format!("{:02}:{:02}", minutes / 60, minutes % 60)
+    };
+    let periods: Vec<String> = profile
+        .periods
+        .iter()
+        .map(|&(s, e, n)| format!("{}-{} {n}", clock(s), clock(e)))
+        .collect();
+    let covered: i64 = profile
+        .periods
+        .iter()
+        .map(|&(s, e, _)| (e - s).as_micros())
+        .sum();
+    let otherwise = if covered < CapacityProfile::DAY.as_micros() {
+        " (0 otherwise)"
+    } else {
+        ""
+    };
+    format!("by time of day: {}{otherwise}", periods.join(", "))
 }
 
 /// A process time, or one per part type.

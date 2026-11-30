@@ -42,7 +42,46 @@ outputs:
 - **Who follows it.** A server with a schedule stops off shift, as if it had failed; a resource with one hands out no units; a source with one creates nothing. A server without a schedule works around the clock, even if its operator (a resource) goes home: then the resource is the one that stops it.
 - **Busier hours.** `arrivals_per_hour` gives a rate per period of the day, the same every day. With a `schedule` too, the source only works when both allow it.
 - **Overtime.** `finish_work: true` keeps servers and resources working after the shift while there's work in hand, and reports *overtime per week*. Without it, a part in process pauses until the next shift.
+- **More people at busy hours.** A schedule only says on or off. To have 3 on duty in the morning and 5 at lunch, give the capacity by time of day (below) instead of one resource per staffing level.
 - **Throughput per working hour.** With shifts, a calendar-hour throughput mixes working hours with nights and weekends. `throughput_per: two_shifts` counts per hour of that schedule instead.
+
+## Staffing by the hour
+
+Calls come in faster around lunch, and the call center puts more agents on the phones then. The agents are a server's capacity, by time of day, written like the arrivals:
+
+```yaml
+format: simulancer/0.1
+name: call-center
+parts: { one: call, many: calls }
+schedules:
+  weekdays: { shifts: ["08:00-20:00"], days: [mon, tue, wed, thu, fri], finish_work: true }
+entities:
+  call: {}
+sources:
+  phones:
+    creates: call
+    arrivals_per_hour: { "08:00-11:00": 60, "11:00-14:00": 110, "14:00-20:00": 50 }
+    schedule: weekdays
+servers:
+  agents:
+    capacity: { "08:00-11:00": 5, "11:00-14:00": 9, "14:00-20:00": 4 }
+    process_time: "exponential(4 min)"
+    schedule: weekdays
+queues:
+  on_hold: { from: phones, to: agents, target_wait: "1 min", patience: "exponential(3 min)" }
+  done: { from: agents, to: hung_up }
+sinks:
+  hung_up: {}
+experiment:
+  replications: 20
+  run_length: "28 d"
+  seed: 1
+```
+
+- **Outside the periods** the capacity is zero, like the arrivals. With a `schedule` too, the periods say how many and the schedule says which days.
+- **When the capacity drops,** nobody is cut off: an agent on a call finishes it, and the next call waits until fewer are busy than the new number. The same for a resource's units.
+- **Try plans as decisions.** Each period's number is a path, so `path: servers.agents.capacity.11:00-14:00` makes the lunch staffing a decision; a choice can swap the whole plan. **Make this a decision** next to each period on the Modeling page does the first.
+- **Busy** is a share of the agents on duty at each moment, so the nine at lunch don't make the morning look half idle; *off shift* is the share of the most agents there ever are that weren't on duty.
 
 ## In the results
 

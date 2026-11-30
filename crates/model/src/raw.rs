@@ -185,6 +185,8 @@ pub struct RawSource {
     /// Attribute -> formula, set on each new part.
     #[serde(default)]
     pub sets: OrderedMap<Spanned<Scalar>>,
+    /// Cost rates: `per_part`, and `per_order` when restocking.
+    pub cost: Option<RawCost>,
 }
 
 /// A whole number of parts: `20`, `{ min: 20, max: 30 }` (each value
@@ -245,6 +247,58 @@ impl<'de> Deserialize<'de> for RawCount {
         }
 
         deserializer.deserialize_any(CountVisitor)
+    }
+}
+
+/// A server's or resource's capacity: a whole number, or periods of the
+/// day with a capacity each (`{ "09:00-12:00": 3, "12:00-14:00": 5 }`).
+/// Read by hand: it's a number or a map.
+#[derive(Debug)]
+pub enum RawCapacity {
+    Fixed(u64),
+    ByTime(Vec<(Spanned<String>, f64)>),
+}
+
+impl RawCapacity {
+    /// The most it ever is (for a map, the largest whole value; 0 if none).
+    pub fn max(&self) -> u64 {
+        match self {
+            RawCapacity::Fixed(n) => *n,
+            RawCapacity::ByTime(periods) => periods
+                .iter()
+                .filter(|(_, v)| v.is_finite() && *v >= 0.0 && v.fract() == 0.0)
+                .map(|(_, v)| *v as u64)
+                .max()
+                .unwrap_or(0),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for RawCapacity {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = RawCapacity;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a whole number, or periods of the day with a number each (`\"09:00-12:00\": 3`)")
+            }
+            fn visit_u64<E: serde::de::Error>(self, n: u64) -> Result<RawCapacity, E> {
+                Ok(RawCapacity::Fixed(n))
+            }
+            fn visit_i64<E: serde::de::Error>(self, n: i64) -> Result<RawCapacity, E> {
+                u64::try_from(n)
+                    .map(RawCapacity::Fixed)
+                    .map_err(|_| E::custom("a capacity can't be negative"))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<RawCapacity, A::Error> {
+                let mut entries = Vec::new();
+                while let Some(entry) = map.next_entry::<Spanned<String>, f64>()? {
+                    entries.push(entry);
+                }
+                Ok(RawCapacity::ByTime(entries))
+            }
+        }
+        deserializer.deserialize_any(V)
     }
 }
 
@@ -489,7 +543,7 @@ pub enum WhenBlocked {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawServer {
-    pub capacity: Option<Spanned<u32>>,
+    pub capacity: Option<Spanned<RawCapacity>>,
     pub process_time: Spanned<RawPerType>,
     /// Resource name -> units held while processing.
     #[serde(default)]
@@ -521,6 +575,8 @@ pub struct RawServer {
     /// Attribute -> formula, set on each part when its processing finishes.
     #[serde(default)]
     pub sets: OrderedMap<Spanned<Scalar>>,
+    /// Cost rates per unit of capacity.
+    pub cost: Option<RawCost>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -588,6 +644,8 @@ pub struct RawQueue {
     pub order: Option<Spanned<RawQueueOrder>>,
     /// How long a part waits before giving up: one time, or one per part type.
     pub patience: Option<Spanned<RawPerType>>,
+    /// Cost rate: `per_part_hour`, for each part waiting.
+    pub cost: Option<RawCost>,
 }
 
 /// Parts carried from one object to another by a vehicle.
@@ -622,6 +680,8 @@ pub struct RawFleet {
     pub unload_time: Option<Spanned<Scalar>>,
     /// Where they are when the run starts.
     pub home: Spanned<String>,
+    /// Cost rates per vehicle.
+    pub cost: Option<RawCost>,
 }
 
 /// `150`, or `{ pallet: 150 }` when the part type has to be named.
@@ -666,13 +726,34 @@ impl<'de> Deserialize<'de> for RawStartsWith {
 #[serde(deny_unknown_fields)]
 pub struct RawSink {}
 
+/// What an object costs (`cost:`), as plain numbers in one currency. Which
+/// rates apply depends on the object; the builder checks them.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawCost {
+    /// Each unit (or vehicle), per hour it's available: on shift, busy or not.
+    pub per_hour: Option<Spanned<f64>>,
+    /// On top of `per_hour`, per hour a unit is busy.
+    pub busy_per_hour: Option<Spanned<f64>>,
+    /// Each unit, per hour of overtime (`finish_work`); `per_hour` if absent.
+    pub overtime_per_hour: Option<Spanned<f64>>,
+    /// Sources: each part created (or delivered, when restocking).
+    pub per_part: Option<Spanned<f64>>,
+    /// Restocking sources: each order placed.
+    pub per_order: Option<Spanned<f64>>,
+    /// Queues: each part waiting, per hour.
+    pub per_part_hour: Option<Spanned<f64>>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawResource {
-    pub capacity: Spanned<u32>,
+    pub capacity: Spanned<RawCapacity>,
     pub schedule: Option<Spanned<String>>,
     /// Servers that get units first, highest priority first.
     pub order: Option<Spanned<Vec<Spanned<String>>>>,
+    /// Cost rates per unit.
+    pub cost: Option<RawCost>,
 }
 
 /// Working times that repeat every week.

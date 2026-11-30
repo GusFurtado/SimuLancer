@@ -168,7 +168,7 @@ queues:
 ```yaml
 servers:
   mill:
-    capacity: 1                          # parts processed at the same time (default 1)
+    capacity: 1                          # parts processed at the same time (default 1); or by time of day
     process_time: "triangular(1 min, 1.4 min, 2.1 min)"
     # or per part type: { frame: "2 min", wheel: "30 s" }
     failures:
@@ -181,7 +181,7 @@ servers:
     output: { rule: probability, weights: { c_ship: 0.9, c_rework: 0.1 } }
 ```
 
-- **Processing:** a server takes a part when it's up and has a free slot.
+- **Processing:** a server takes a part when it's up and has a free slot. Its slots can open and close with the time of day: see [Capacity by time of day](#capacity-by-time-of-day).
 - **Blocking:** a finished part stays in its slot until its outgoing conveyor has room. The server shows as *blocked* during that time.
 - **Process time per part type:** every type that can reach the server must have a time.
 - **`needs`:** resource units the server holds while it processes a part (see below).
@@ -313,7 +313,7 @@ transports:
 
 ```yaml
 resources:
-  operator: { capacity: 2 }        # units available
+  operator: { capacity: 2 }        # units available; or by time of day (see Schedules)
 servers:
   lathe_a: { process_time: "30 s", needs: { operator: 1 } }
   lathe_b: { process_time: "30 s", needs: { operator: 1 } }
@@ -370,6 +370,29 @@ Off shift:
 - **A source creates nothing.** The first part of each shift arrives at the shift's start.
 - **Results over working time:** for servers and resources that follow a schedule, *busy*, *blocked*, *failed* and *idle* are shares of their working time, so a teller busy 54% of their shift reads 54%, not 12% of the week. *Off shift* is the share of the whole week they were off. While off shift a server counts as off, even if it's being repaired.
 
+### Capacity by time of day
+
+A server's or resource's `capacity` can change with the time of day, written like a source's `arrivals_per_hour`: periods of the day, each with a whole number.
+
+```yaml
+resources:
+  teller:
+    capacity: { "09:00-11:00": 3, "11:00-14:00": 5, "14:00-16:00": 2 }   # tellers on duty
+    schedule: weekdays
+servers:
+  call_center:
+    capacity: { "08:00-12:00": 6, "12:00-18:00": 9, "18:00-22:00": 4 }   # agents answering
+    process_time: "exponential(4 min)"
+```
+
+- **The same every day.** Outside the periods the capacity is zero. A period can run past midnight (`"22:00-02:00"`). With a `schedule` too, it applies only on shift: the schedule says which days, the periods say how many.
+- **When it drops,** nothing is interrupted: a slot or unit in use finishes its part first, and no new part starts until fewer are in use than the new capacity. When it rises, waiting parts start at once.
+- **Finishing the work in hand:** after a shift with `finish_work: true`, a server or resource keeps the capacity it had at the shift's end until the work is done, even if its last period ends with the shift.
+- **Results** are shares of the capacity on duty: *busy* is units (or slots) in use over those on duty, so a team of 5 at lunch isn't reported as half idle in the morning. *Off shift* is the share of the most it ever has (the largest period's) that wasn't on duty; a unit finishing a part after its period ended counts as on duty.
+- **As a decision:** a period's number is a path like any other, so `path: resources.teller.capacity.11:00-14:00` makes the lunch staffing a decision on the Simulation page. A choice can swap the whole plan: `changes: { resources.teller.capacity: { "09:00-16:00": 4 } }`.
+- **Not for** batch servers or a paced line's stations (their capacity is a number), and failure clocks don't pause when the capacity is zero: use a schedule for closed hours if the server has failures that wear by clock time.
+- **In the animation,** a server is drawn with its largest capacity and a resource's people are all drawn; the closed ones just stay idle.
+
 ## Sinks
 
 ```yaml
@@ -378,6 +401,33 @@ sinks:
 ```
 
 Every part must be able to reach a sink, and every server must be reachable from a source.
+
+## Costs
+
+```yaml
+resources:
+  clerk: { capacity: 3, schedule: open, cost: { per_hour: 25, overtime_per_hour: 37.5 } }
+servers:
+  oven: { capacity: 2, process_time: "40 min", cost: { per_hour: 6, busy_per_hour: 14 } }
+sources:
+  orders: { creates: order, interarrival: "exponential(5 min)", cost: { per_part: 12 } }
+queues:
+  line: { from: door, to: desk, cost: { per_part_hour: 40 } }
+```
+
+`cost` on an object gives its rates, as plain numbers in one currency for the whole model. Every rate is optional; an object without `cost` costs nothing.
+
+| Object | Rates |
+|---|---|
+| Servers, resources | `per_hour`: each unit of capacity, per hour on shift, busy or not. `busy_per_hour`: on top, per hour a unit is busy. `overtime_per_hour`: each unit, per hour of overtime (`finish_work`); `per_hour` if left out. |
+| Vehicles | `per_hour`: each vehicle, all the time. `busy_per_hour`: on top, per hour a vehicle is busy. |
+| Sources | `per_part`: each part that comes in (arrivals lost at a full queue don't count; when restocking, each part delivered). `per_order`: each order placed, when restocking. |
+| Queues | `per_part_hour`: each part waiting, per hour: holding stock, or what a customer's wait costs. |
+
+- **A unit** is a slot of a server (one batch, for a batch server), a unit of a resource or a vehicle. A server with `capacity: 2` and `per_hour: 6` costs 12 an hour on shift.
+- **Off shift** costs nothing. While a server is failed, `per_hour` still counts.
+- **Results:** each object with a rate reports its *cost*, and the model reports *total cost*, both per `throughput_per` (an hour by default), and *cost per part*: the total over the parts that reached a sink. They're in the report's *What it costs* section and in the result files, with object `model` for the two totals, whatever `outputs.summary` lists, and can be [expected results](#expected-results-expect) (`{ object: model, measure: total cost, at_most: 6500 }`) or key results.
+- **Rates are numbers in the model**, so a rate can be a [decision](scenarios.md) like any other number. Costs are worked out from the results after each run: they never change the random numbers, so comparing two scenarios' costs is as precise as comparing their other results.
 
 ## Experiment
 
@@ -405,7 +455,7 @@ outputs:
 
 - `event_log` writes every event of one replication (the first, or `simulancer run --log-replication`): `jsonl` is what the animation replays, `parquet` is the same events in a file about a tenth of the size, for pandas, R or DuckDB, and `[jsonl, parquet]` writes both. None by default. See [The event log](results.md#the-event-log).
 - `summary` lists which measures to report; all of them by default.
-- `throughput_per` sets what every throughput is counted per. `hour`, `day` and `week` are calendar time: a line that works 80 hours a week and ships 1,900 machines a week reports 11.3 /h. A schedule's name counts per hour of that schedule's working time instead: the same line reports 23.8 /working h with `throughput_per: two_shifts`.
+- `throughput_per` sets what every throughput (and every [cost](#costs)) is counted per. `hour`, `day` and `week` are calendar time: a line that works 80 hours a week and ships 1,900 machines a week reports 11.3 /h. A schedule's name counts per hour of that schedule's working time instead: the same line reports 23.8 /working h with `throughput_per: two_shifts`.
 
 ## Measures (`measures`)
 
