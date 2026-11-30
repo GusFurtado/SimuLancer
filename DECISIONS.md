@@ -964,3 +964,10 @@ The warm-up was explicit and applied, but nothing helped choose it. Every run no
 - Neither vendor publishes prices, and their pages block automated reads. The cost sections say so, give the prices that are known for comparable tools (ExtendSim's published list; third-party figures for SIMUL8, ProModel and AnyLogic, and Software Finder's range for Simio), each labeled with where it comes from, and use a stated range in a three-modelers, three-years worksheet the reader fills in with their own quote. The user chose this over inventing figures or leaving only blanks.
 - Search summaries gave figures for Arena (US$ 12,000 to 18,000 a year, and US$ 6,049 on Capterra) that no readable page confirmed; the 6,049 turned out to be SIMUL8's. They aren't used.
 - Reviewed by the user (2026-11-28): Simio has no cloud portal for people who only use results that the user knows of, so the page doesn't mention one; nothing checks the warm-up in Simio's experiments (confirmed); distributing models isn't tied to a higher edition as far as the user knows (only student models are restricted), so the page doesn't claim it.
+
+
+## Time before the first event (fixed 2026-11-30)
+
+- **The bug:** time averages were first sampled at the first event. In a run without a warm-up whose first event comes after time 0 (everything follows a schedule that starts at 08:00), the hours before it counted with the averages' starting values: on shift, nothing busy. A machine on 08:00-16:00 weekdays read 75.0% off shift instead of 76.2%, and its *busy* and *idle* were shares of a working time 8 hours too long. Found while building costs (#133) and capacity by time of day (#134).
+- **The fix:** the engine samples the state once at time 0, before the first event.
+- **Results change:** only the bank-branch template, which has no warm-up and opens at 09:45. Waits and throughputs don't move; the shares of working time do: tellers' busy 60.2% → 64.8%, advisors' 66.2% → 71.2%, and *off shift* about 1.5 points higher. The pinned copy is updated. Models with a warm-up, or with an event at time 0, give the same results.

@@ -204,3 +204,39 @@ fn on_time_counts_working_time_in_any_window() {
     assert_eq!(s.on_time(h(10), h(168 + 24 + 8)), h(4 + 32 + 8 + 2));
     assert_eq!(s.on_time(h(15), h(30)), h(0));
 }
+
+#[test]
+fn time_before_the_first_event_counts_off_shift() {
+    // Everything follows 08:00-16:00 on weekdays, so nothing happens before
+    // Monday 08:00. Those first 8 hours are off shift too: the shares are
+    // exact, with no warm-up to hide them.
+    let s = with_schedule(
+        "{ shifts: [\"08:00-16:00\"], days: [mon, tue, wed, thu, fri] }",
+        &[
+            (
+                "interarrival: \"10 min\" }",
+                "interarrival: \"10 min\", schedule: s }",
+            ),
+            (
+                "schedules:",
+                "resources:\n  operator: { capacity: 1, schedule: s }\nschedules:",
+            ),
+            (
+                "machine: { process_time: \"5 min\" }",
+                "machine: { process_time: \"5 min\", schedule: s, needs: { operator: 1 } }",
+            ),
+        ],
+    );
+    let r = run(&s);
+    let off = 128.0 / 168.0;
+    assert!(
+        (r.servers[0].off_shift - off).abs() < 1e-9,
+        "machine off shift {}",
+        r.servers[0].off_shift
+    );
+    assert!(
+        (r.resources[0].off_shift - off).abs() < 1e-9,
+        "operator off shift {}",
+        r.resources[0].off_shift
+    );
+}
