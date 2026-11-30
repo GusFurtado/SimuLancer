@@ -151,6 +151,7 @@ const SECTIONS: &[&str] = &[
     "schedules",
     "outputs",
     "parts",
+    "measures",
 ];
 
 /// Replaces (or adds, for the last segment of a map) the value at `path`.

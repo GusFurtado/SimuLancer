@@ -45,12 +45,65 @@ pub struct RawModel {
     pub experiment: RawExperiment,
     #[serde(default)]
     pub outputs: RawOutputs,
+    /// The model's own measures: name -> what to measure.
+    #[serde(default)]
+    pub measures: OrderedMap<RawMeasure>,
     /// What the results should be: tests of the model.
     #[serde(default)]
     pub expect: Vec<Spanned<RawExpectation>>,
     /// What the real system did: to validate the model against.
     #[serde(default)]
     pub observed: Vec<Spanned<RawObservation>>,
+}
+
+/// One of the model's own measures: `{ from: cutting, to: packing }` (the
+/// time between two points), `{ count: rework }` (parts through an object)
+/// or `{ level: [buffer, press] }` (parts in some objects together).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawMeasure {
+    /// From when a part enters this object...
+    pub from: Option<Spanned<String>>,
+    /// ...until it leaves this one (reaches it, for a sink).
+    pub to: Option<Spanned<String>>,
+    /// Parts that leave this object (reach it, for a sink).
+    pub count: Option<Spanned<String>>,
+    /// Servers and connections whose parts are counted together.
+    pub level: Option<Spanned<RawNames>>,
+    /// Only these part types.
+    pub of: Option<Spanned<RawNames>>,
+    /// Only parts for which this condition holds.
+    pub when: Option<Spanned<Scalar>>,
+}
+
+/// One name, or a list of names: `frame` or `[frame, fork]`.
+#[derive(Debug)]
+pub struct RawNames(pub Vec<String>);
+
+impl<'de> Deserialize<'de> for RawNames {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = RawNames;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a name, or a list of names")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<RawNames, E> {
+                Ok(RawNames(vec![v.to_string()]))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<RawNames, A::Error> {
+                let mut names = Vec::new();
+                while let Some(name) = seq.next_element::<String>()? {
+                    names.push(name);
+                }
+                Ok(RawNames(names))
+            }
+        }
+        deserializer.deserialize_any(V)
+    }
 }
 
 /// `{ object: shipping, measure: throughput, values: [55.1, 57.3], source: MES }`.

@@ -82,7 +82,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 - **Your own objects:** there's no way to build a new kind of object.
 - **Workers that move**, and task sequences on a server.
 - **Schedules with capacity values** (only on or off), schedules and failures for vehicles, and count-based failures.
-- **Custom statistics** (tally, state and output statistics).
+- **Most custom statistics** (tally, state and output statistics): a model can [measure](../models.md#measures-measures) the time between two points, parts through an object and parts in some objects together, by part type or condition, but not any expression.
 - **Input analysis** beyond fitting: input parameters, and how much the inputs' sample size adds to the results' uncertainty.
 - **Optimization and selection** over several decisions at once: OptQuest, KN ([#99](https://github.com/GusFurtado/SimuLancer/issues/99)).
 - **Maturity.** A vendor with support, courses and consultants. SimuLancer is young, has one maintainer, and its model format can still change.
@@ -164,7 +164,7 @@ The biggest difference is where parts wait:
 | **Functions** | Formulas on attributes and `now` |
 | **Elements**: failure | `failures` on a server |
 | **Elements**: material (bill of materials) | An assembly's kit (`assembles`); restocking a queue from a source (`restocks`, `reorder_point`) |
-| **Elements**: tally, state and output statistics | Built-in results only; there's no custom statistic yet |
+| **Elements**: tally, state and output statistics | Built-in results, and the model's [measures](../models.md#measures-measures): the time between two points, parts through an object, parts in some objects together |
 | **Elements**: timer, monitor | None |
 | **Input parameters** (sample size error, response sensitivity) | Fitting a distribution to data: `simulancer fit` and *Fit from data…* on the Modeling page, or the data as they are with `empirical(...)` ([Using observed data](../models.md#using-observed-data)). Sample size error and response sensitivity: not yet |
 | Your own objects (subclassed or built from processes) | None: models use the built-in objects; the [templates](../getting-started.md) are the starting points |

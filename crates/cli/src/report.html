@@ -439,6 +439,24 @@ function conveyors(container) {
   addEventListener("resize", draw);
 }
 
+/** The model's own measures (`measures:`), with what each measures. */
+function ownMeasures(container) {
+  const rows = (data.own_measures || []).map(o => {
+    const m = data.measures.find(x => x.object_type === "measure" && x.object === o.name);
+    if (!m) return null;
+    return el("tr", {},
+      el("td", {}, el("strong", {}, o.name)), el("td", {}, o.about),
+      el("td", {}, fmt(m, m.mean)), el("td", {}, m.half_width === null ? "n/a" : `± ${fmt(m, m.half_width)}`));
+  }).filter(Boolean);
+  if (!rows.length) return;
+  container.append(el("section", {},
+    el("h2", {}, "The model's measures"),
+    el("p", { class: "note" }, "Measures the model defines for itself (measures: in the model file), with 95% confidence intervals over the replications."),
+    el("div", { class: "card table-wrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, ...["measure", "what it measures", "mean", "95% CI"].map(h => el("th", {}, h)))),
+      el("tbody", {}, ...rows)))));
+}
+
 function queues(container) {
   const list = data.conveyors.filter(c => measure("queue", c.name, "mean parts"));
   if (!list.length) return;
@@ -768,6 +786,7 @@ header();
 headlineTiles();
 expectations();
 observations();
+ownMeasures(app);
 serverStates(app);
 queues(app);
 conveyors(app);

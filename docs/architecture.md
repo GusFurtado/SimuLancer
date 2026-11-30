@@ -27,6 +27,7 @@ The simulation core. It knows nothing about files, YAML or units: time is intege
 | `stats` | Means with Student-t intervals, with the t quantile computed here. |
 | `experiment` | Replications in parallel, with results independent of the thread count. |
 | `results`, `trace` | What a replication measures, and the events an observer (the event log, the animation) can follow. |
+| `measuring` | The model's own measures (`measures:`): clocks and counts as parts enter and leave the objects they name. |
 
 ### `simulancer-model` (`crates/model`)
 

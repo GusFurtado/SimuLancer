@@ -33,7 +33,57 @@ pub struct Spec {
     pub vehicles: Vec<Fleet>,
     /// Paced lines: stations that move their parts on together.
     pub lines: Vec<PacedLine>,
+    /// The model's own measures (`measures:`), reported after the built-in ones.
+    pub measures: Vec<Measure>,
     pub experiment: Experiment,
+}
+
+/// Most time-between measures a model can have: each part carries a start
+/// time for each.
+pub const MAX_TIMED: usize = 8;
+
+/// A measure the model defines. Measuring never changes what happens: no
+/// random draws, no effect on parts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Measure {
+    pub name: String,
+    pub kind: MeasureKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum MeasureKind {
+    /// Seconds from when a part enters `from` until it next leaves `to`
+    /// (reaches it, for a sink). `slot` is its place in each part's start
+    /// times, below [`MAX_TIMED`].
+    Between {
+        from: Place,
+        to: Place,
+        slot: usize,
+        filter: PartFilter,
+    },
+    /// Parts that leave `at` (reach it, for a sink).
+    Count { at: Place, filter: PartFilter },
+    /// The mean number of parts in these servers and connections together.
+    Level { places: Vec<Place> },
+}
+
+/// An object a measure starts or ends at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Source(usize),
+    Server(usize),
+    /// A conveyor, queue or transport: an index into [`Spec::conveyors`].
+    Conveyor(usize),
+    Sink(usize),
+}
+
+/// Which parts a measure counts, checked when it records one.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PartFilter {
+    /// Only these part types (indices into [`Spec::entities`]); empty for all.
+    pub types: Vec<usize>,
+    /// Only parts for which this holds. Never draws at random.
+    pub when: Option<Expr>,
 }
 
 /// A value each part carries, like a due date or a rework count. Times are

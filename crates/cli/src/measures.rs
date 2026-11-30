@@ -1,7 +1,9 @@
 //! The measures a run reports, one value per replication, in standard units.
 
 use simulancer_engine::ReplicationResult;
-use simulancer_engine::spec::{Arrivals, ServerKind, Spec, WhenBlocked};
+use simulancer_engine::spec::{
+    self, Arrivals, MeasureKind, PartFilter, Place, ServerKind, Spec, WhenBlocked,
+};
 use simulancer_model::{Costs, Outputs, SummaryItem, ThroughputPer, TimeCost};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,9 +69,10 @@ const WEEK: f64 = 7.0 * 24.0 * 3600.0;
 
 /// Extracts the measures selected in the model's `outputs.summary`, grouped
 /// by object in the order sources, servers, resources, queues, conveyors,
-/// sinks. Throughputs are per `outputs.throughput_per`. With `cost:` rates,
-/// each object's cost joins its other measures, and the model's total cost
-/// and cost per part come last.
+/// sinks, then the model's own measures (`measures:`, always reported).
+/// Throughputs are per `outputs.throughput_per`. With `cost:` rates, each
+/// object's cost joins its other measures, and the model's total cost and
+/// cost per part come last.
 pub fn collect(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) -> Vec<Measure> {
     let mut out = collect_selected(spec, outputs, results);
     if outputs.costs.any() {
@@ -553,7 +556,76 @@ fn collect_selected(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult
             }
         }
     }
+    // The model's own measures, always: the model asked for them.
+    for (i, m) in spec.measures.iter().enumerate() {
+        match m.kind {
+            MeasureKind::Between { .. } => add("measure", &m.name, "time", Unit::Seconds, &|r| {
+                r.measures[i].time.mean()
+            }),
+            MeasureKind::Count { .. } => add("measure", &m.name, "throughput", per_unit, &|r| {
+                rate(r.measures[i].count, r)
+            }),
+            MeasureKind::Level { .. } => add("measure", &m.name, "mean parts", Unit::Parts, &|r| {
+                r.measures[i].mean_parts
+            }),
+        }
+    }
     out
+}
+
+/// What one of the model's own measures measures, for people: "from
+/// entering c_a until leaving mill_a · only frame".
+pub fn describe(spec: &Spec, m: &spec::Measure, many: &str) -> String {
+    let name = |p: &Place| match *p {
+        Place::Source(i) => spec.sources[i].name.as_str(),
+        Place::Server(i) => spec.servers[i].name.as_str(),
+        Place::Conveyor(i) => spec.conveyors[i].name.as_str(),
+        Place::Sink(i) => spec.sinks[i].name.as_str(),
+    };
+    let leaving = |p: &Place| match p {
+        Place::Sink(_) => format!("reaching {}", name(p)),
+        _ => format!("leaving {}", name(p)),
+    };
+    let only = |f: &PartFilter| {
+        let mut out = String::new();
+        if !f.types.is_empty() {
+            let types: Vec<&str> = f.types.iter().map(|&e| spec.entities[e].as_str()).collect();
+            out += &format!(" · only {}", types.join(", "));
+        }
+        if f.when.is_some() {
+            out += " · when its condition holds";
+        }
+        out
+    };
+    match &m.kind {
+        MeasureKind::Between {
+            from, to, filter, ..
+        } => {
+            let entering = match from {
+                Place::Source(_) => format!("made at {}", name(from)),
+                _ => format!("entering {}", name(from)),
+            };
+            format!("Time from {entering} until {}{}", leaving(to), only(filter))
+        }
+        MeasureKind::Count { at, filter } => {
+            let at = match at {
+                Place::Sink(_) => format!("reaching {}", name(at)),
+                _ => format!("leaving {}", name(at)),
+            };
+            format!("{} {at}{}", capitalized(many), only(filter))
+        }
+        MeasureKind::Level { places } => {
+            let names: Vec<&str> = places.iter().map(name).collect();
+            format!("{} in {} together", capitalized(many), names.join(", "))
+        }
+    }
+}
+
+fn capitalized(word: &str) -> String {
+    let mut c = word.chars();
+    c.next().map_or(String::new(), |f| {
+        f.to_uppercase().collect::<String>() + c.as_str()
+    })
 }
 
 #[cfg(test)]

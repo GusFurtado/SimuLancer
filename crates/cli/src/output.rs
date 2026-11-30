@@ -131,6 +131,10 @@ pub fn write_report(
             "capacity": (c.capacity != u32::MAX).then_some(c.capacity),
         })).collect::<Vec<_>>(),
         "sinks": spec.sinks.iter().map(|s| &s.name).collect::<Vec<_>>(),
+        "own_measures": spec.measures.iter().map(|m| json!({
+            "name": m.name,
+            "about": crate::measures::describe(spec, m, &model.words.many),
+        })).collect::<Vec<_>>(),
         "measures": measures.iter().map(|(m, s)| json!({
             "object_type": m.object_type,
             "object": m.object,
