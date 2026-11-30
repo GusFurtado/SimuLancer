@@ -1109,3 +1109,68 @@ fn carried_resources_must_be_given_back_before_parts_leave() {
             .any(|m| m.contains("can't have a schedule"))
     );
 }
+
+#[test]
+fn costs_load_with_their_defaults() {
+    let source = MINIMAL
+        .replace(
+            "    interarrival: \"exponential(1 min)\"\n",
+            "    interarrival: \"exponential(1 min)\"\n    cost: { per_part: 2.5 }\n",
+        )
+        .replace(
+            "    process_time: \"50 s\"\n",
+            "    process_time: \"50 s\"\n    cost: { per_hour: 30, busy_per_hour: 5 }\n",
+        );
+    let model = load_str(&source).unwrap();
+    let costs = &model.outputs.costs;
+    assert!(costs.any());
+    let source_cost = costs.sources[0].unwrap();
+    assert_eq!((source_cost.per_part, source_cost.per_order), (2.5, 0.0));
+    let server = costs.servers[0].unwrap();
+    // Overtime costs what a regular hour does unless it says otherwise.
+    assert_eq!(
+        (
+            server.per_hour,
+            server.busy_per_hour,
+            server.overtime_per_hour
+        ),
+        (30.0, 5.0, 30.0)
+    );
+    assert_eq!(costs.conveyors, vec![None, None]);
+    assert!(!load_str(MINIMAL).unwrap().outputs.costs.any());
+}
+
+#[test]
+fn costs_take_only_their_objects_rates() {
+    let with = |cost: &str| {
+        MINIMAL.replace(
+            "    process_time: \"50 s\"\n",
+            &format!("    process_time: \"50 s\"\n    cost: {cost}\n"),
+        )
+    };
+    assert_one_error(
+        &with("{ per_part: 3 }"),
+        "per_part",
+        "server `machine` has no `per_part` cost: its `cost` takes `per_hour`, `busy_per_hour`, `overtime_per_hour`",
+    );
+    assert_one_error(
+        &with("{ per_hour: -1 }"),
+        "per_hour",
+        "`per_hour` is a cost, a number of zero or more",
+    );
+    let unknown = errors(&with("{ per_hour: 1, hourly: 2 }"));
+    assert!(
+        unknown[0].1.contains("unknown field `hourly`"),
+        "{unknown:?}"
+    );
+    // A source takes `per_order` only when it restocks.
+    let source = MINIMAL.replace(
+        "    interarrival: \"exponential(1 min)\"\n",
+        "    interarrival: \"exponential(1 min)\"\n    cost: { per_order: 50 }\n",
+    );
+    assert_one_error(
+        &source,
+        "per_order",
+        "source `arrivals` has no `per_order` cost: its `cost` takes `per_part`",
+    );
+}

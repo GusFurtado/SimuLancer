@@ -18,7 +18,7 @@ use crate::expr::{constant, parse_time_distribution};
 use crate::formula::{self, Kind as FormulaKind, Names};
 use crate::raw::{self, RawModel, Scalar};
 use crate::units::{DefaultUnits, Dimension, convert_number, parse_quantity};
-use crate::{FORMAT, Model, Outputs, Words};
+use crate::{Costs, FORMAT, Model, Outputs, PartCost, TimeCost, Words};
 
 pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
     let mut b = Builder::default();
@@ -846,6 +846,8 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
         },
     };
 
+    let costs = costs(&mut b, &raw);
+
     if !b.diagnostics.is_empty() {
         // File order; errors without a position last.
         b.diagnostics.sort_by_key(|d| {
@@ -889,8 +891,126 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
             event_log: raw.outputs.event_log,
             summary: raw.outputs.summary,
             throughput_per,
+            costs,
         },
     })
+}
+
+/// The `cost:` of each object: only the rates that apply to it, each a
+/// number of zero or more.
+fn costs(b: &mut Builder, raw: &RawModel) -> Costs {
+    use raw::RawCost;
+    const TIME: &[&str] = &["per_hour", "busy_per_hour", "overtime_per_hour"];
+    // Vehicles have no schedule, so no overtime.
+    const FLEET: &[&str] = &["per_hour", "busy_per_hour"];
+    fn rates(c: &RawCost) -> [(&'static str, &Option<Spanned<f64>>); 6] {
+        [
+            ("per_hour", &c.per_hour),
+            ("busy_per_hour", &c.busy_per_hour),
+            ("overtime_per_hour", &c.overtime_per_hour),
+            ("per_part", &c.per_part),
+            ("per_order", &c.per_order),
+            ("per_part_hour", &c.per_part_hour),
+        ]
+    }
+    // The rates set, checked against what this kind of object takes.
+    let read = |b: &mut Builder, what: &str, name: &str, c: &RawCost, allowed: &[&str]| {
+        let mut ok = true;
+        for (key, rate) in rates(c) {
+            let Some(rate) = rate else { continue };
+            if !allowed.contains(&key) {
+                b.error(
+                    rate,
+                    format!(
+                        "{what} `{name}` has no `{key}` cost: its `cost` takes {}",
+                        allowed
+                            .iter()
+                            .map(|k| format!("`{k}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                );
+                ok = false;
+            } else if !(rate.value.is_finite() && rate.value >= 0.0) {
+                b.error(
+                    rate,
+                    format!("{what} `{name}`: `{key}` is a cost, a number of zero or more"),
+                );
+                ok = false;
+            }
+        }
+        ok
+    };
+    let time_cost = |c: &RawCost| {
+        let per_hour = c.per_hour.as_ref().map_or(0.0, |r| r.value);
+        TimeCost {
+            per_hour,
+            busy_per_hour: c.busy_per_hour.as_ref().map_or(0.0, |r| r.value),
+            overtime_per_hour: c.overtime_per_hour.as_ref().map_or(per_hour, |r| r.value),
+        }
+    };
+    let mut costs = Costs::default();
+    for (name, s) in &raw.sources.0 {
+        let allowed: &[&str] = if s.restocks.is_some() {
+            &["per_part", "per_order"]
+        } else {
+            &["per_part"]
+        };
+        costs.sources.push(s.cost.as_ref().and_then(|c| {
+            read(b, "source", &name.value, c, allowed).then(|| PartCost {
+                per_part: c.per_part.as_ref().map_or(0.0, |r| r.value),
+                per_order: c.per_order.as_ref().map_or(0.0, |r| r.value),
+            })
+        }));
+    }
+    for (what, allowed, list, out) in [
+        (
+            "server",
+            TIME,
+            raw.servers
+                .0
+                .iter()
+                .map(|(n, s)| (n, s.cost.as_ref()))
+                .collect::<Vec<_>>(),
+            &mut costs.servers,
+        ),
+        (
+            "resource",
+            TIME,
+            raw.resources
+                .0
+                .iter()
+                .map(|(n, r)| (n, r.cost.as_ref()))
+                .collect(),
+            &mut costs.resources,
+        ),
+        (
+            "vehicles",
+            FLEET,
+            raw.vehicles
+                .0
+                .iter()
+                .map(|(n, f)| (n, f.cost.as_ref()))
+                .collect(),
+            &mut costs.vehicles,
+        ),
+    ] {
+        for (name, c) in list {
+            out.push(c.and_then(|c| read(b, what, &name.value, c, allowed).then(|| time_cost(c))));
+        }
+    }
+    // Conveyors, then queues, then transports, as in `Spec::conveyors`.
+    costs.conveyors = vec![None; raw.conveyors.0.len()];
+    for (name, q) in &raw.queues.0 {
+        costs.conveyors.push(q.cost.as_ref().and_then(|c| {
+            read(b, "queue", &name.value, c, &["per_part_hour"])
+                .then(|| c.per_part_hour.as_ref().map_or(0.0, |r| r.value))
+        }));
+    }
+    costs
+        .conveyors
+        .extend(std::iter::repeat_n(None, raw.transports.0.len()));
+    costs
 }
 
 /// Resources parts carry (`takes`): few enough, always available, given

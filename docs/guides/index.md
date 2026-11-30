@@ -11,6 +11,7 @@
 | [Stock and restocking](restocking.md) | stock that runs down and is reordered |
 | [Vehicles](vehicles.md) | forklifts, AGVs or carts carrying parts between places |
 | [Priorities, due dates and impatience](priorities.md) | urgent parts, lines served in an order, people who give up |
+| [Costs](costs.md) | a decision judged on money: wages, overtime, material, stock or waiting |
 | [Choosing distributions](distributions.md) | times to model from data, or without data |
 | [The templates](templates.md) | a starting point close to your system |
 

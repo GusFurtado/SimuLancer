@@ -735,4 +735,33 @@ b.wait("return document.querySelector('.route .message')?.textContent.includes(\
 b.js("const i = document.querySelector('[data-when=\"0\"]'); i.value = 'due < now'; i.dispatchEvent(new Event('change'))")
 b.wait("return document.querySelector('[data-when]') !== null && document.querySelector('.route .message') === null", 10)
 b.screenshot(f"{out}/17-routes-by-condition.png")
+
+# --- Costs: a closed section on each object, opened to set a rate.
+b.go(url + "/modeling?project=bank-branch")
+b.wait("return document.querySelector('.diagram svg') !== null", 10)
+define("resources")
+b.wait("return document.getElementById('f-resources-teller-cost-per_hour') !== null", 10)
+teller_cost = "document.getElementById('f-resources-teller-cost-per_hour').closest('details')"
+check(b.js(f"return {teller_cost}.open") is False, "the cost section starts closed")
+check(b.js("return document.getElementById('f-resources-teller-cost-overtime_per_hour') !== null"), "overtime rate with finish_work")
+b.js(f"{teller_cost}.open = true")
+set_value("f-resources-teller-cost-per_hour", "-5")
+b.wait("return document.querySelector('.field.error .message')?.textContent.includes('a number of zero or more')", 10)
+set_value("f-resources-teller-cost-per_hour", "")
+b.wait("return document.getElementById('pending')?.textContent === 'all changes saved' && document.querySelector('.field.error') === null", 10)
+check(b.js(f"return {teller_cost}.open") is True, "an emptied section stays open")
+set_value("f-resources-teller-cost-per_hour", "30")
+set_value("f-resources-teller-cost-overtime_per_hour", "45")
+b.wait("return document.getElementById('pending')?.textContent === '1 unsaved change' && document.getElementById('f-resources-teller-cost-overtime_per_hour').value === '45'", 10)
+check(b.js(f"return {teller_cost}.querySelector('summary').textContent") == "Cost · 2 rates", "the summary counts the rates")
+check(b.js("return document.querySelector('[data-expose=\"resources.teller.cost.per_hour\"]') !== null"), "a rate can be a decision")
+b.screenshot(f"{out}/18-costs.png")
+set_value("save-message", "Teller costs", "input")
+b.js("document.getElementById('save').click()")
+b.wait("return document.getElementById('pending')?.textContent === 'all changes saved'", 10)
+model = json.load(urllib.request.urlopen(url + "/api/v1/projects/bank-branch"))["tree"]
+check(model["resources"]["teller"]["cost"] == {"per_hour": 30, "overtime_per_hour": 45}, f"cost saved: {model['resources']['teller'].get('cost')}")
+detail = json.load(urllib.request.urlopen(url + "/api/v1/projects/bank-branch"))
+measures = [(m["object"], m["measure"], m["unit"]) for m in detail.get("measures", [])]
+check(("teller", "cost", "cost/h") in measures and ("model", "total cost", "cost/h") in measures, f"cost results offered: {[m for m in measures if 'cost' in m[1]]}")
 print("web UI sessions (Modeling and Simulation): all checks passed")

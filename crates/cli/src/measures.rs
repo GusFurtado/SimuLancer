@@ -1,8 +1,8 @@
 //! The measures a run reports, one value per replication, in standard units.
 
 use simulancer_engine::ReplicationResult;
-use simulancer_engine::spec::{Arrivals, Spec, WhenBlocked};
-use simulancer_model::{Outputs, SummaryItem, ThroughputPer};
+use simulancer_engine::spec::{Arrivals, ServerKind, Spec, WhenBlocked};
+use simulancer_model::{Costs, Outputs, SummaryItem, ThroughputPer, TimeCost};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
@@ -16,6 +16,13 @@ pub enum Unit {
     /// Per hour of a schedule's working time (`outputs.throughput_per`).
     PartsPerWorkingHour,
     Count,
+    /// An amount in the model's currency (`cost:` rates).
+    Money,
+    /// The same per period, like throughput (`outputs.throughput_per`).
+    MoneyPerHour,
+    MoneyPerDay,
+    MoneyPerWeek,
+    MoneyPerWorkingHour,
 }
 
 impl Unit {
@@ -30,6 +37,11 @@ impl Unit {
             Unit::PartsPerWeek => "parts/week",
             Unit::PartsPerWorkingHour => "parts/working h",
             Unit::Count => "count",
+            Unit::Money => "cost",
+            Unit::MoneyPerHour => "cost/h",
+            Unit::MoneyPerDay => "cost/day",
+            Unit::MoneyPerWeek => "cost/week",
+            Unit::MoneyPerWorkingHour => "cost/working h",
         }
     }
 }
@@ -55,26 +67,181 @@ const WEEK: f64 = 7.0 * 24.0 * 3600.0;
 
 /// Extracts the measures selected in the model's `outputs.summary`, grouped
 /// by object in the order sources, servers, resources, queues, conveyors,
-/// sinks. Throughputs are per `outputs.throughput_per`.
+/// sinks. Throughputs are per `outputs.throughput_per`. With `cost:` rates,
+/// each object's cost joins its other measures, and the model's total cost
+/// and cost per part come last.
 pub fn collect(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) -> Vec<Measure> {
-    let wants = |item| outputs.summary.contains(&item);
-    // Parts counted over the measured period, as a rate.
+    let mut out = collect_selected(spec, outputs, results);
+    if outputs.costs.any() {
+        for m in costs(spec, outputs, results) {
+            // After the object's last measure, or at the end.
+            let at = out
+                .iter()
+                .rposition(|o| o.object_type == m.object_type && o.object == m.object)
+                .map_or(out.len(), |i| i + 1);
+            out.insert(at, m);
+        }
+    }
+    out
+}
+
+/// Hours counted per period, and the units of a throughput and a cost
+/// counted per it: an amount over the measured period, as a rate, is
+/// `amount / measured × 3600 × hours`.
+fn per_period(spec: &Spec, outputs: &Outputs) -> (f64, Unit, Unit) {
     let e = &spec.experiment;
-    let (per_unit, hours): (Unit, f64) = match outputs.throughput_per {
-        ThroughputPer::Hour => (Unit::PartsPerHour, 1.0),
-        ThroughputPer::Day => (Unit::PartsPerDay, 24.0),
-        ThroughputPer::Week => (Unit::PartsPerWeek, 168.0),
+    match outputs.throughput_per {
+        ThroughputPer::Hour => (1.0, Unit::PartsPerHour, Unit::MoneyPerHour),
+        ThroughputPer::Day => (24.0, Unit::PartsPerDay, Unit::MoneyPerDay),
+        ThroughputPer::Week => (168.0, Unit::PartsPerWeek, Unit::MoneyPerWeek),
         ThroughputPer::WorkingHour(schedule) => {
             let on = spec.schedules[schedule]
                 .on_time(e.warmup, e.warmup + e.run_length)
                 .as_secs_f64();
             // Per working hour: the measured period's length over its working hours.
             (
-                Unit::PartsPerWorkingHour,
                 e.run_length.as_secs_f64() / on.max(f64::MIN_POSITIVE),
+                Unit::PartsPerWorkingHour,
+                Unit::MoneyPerWorkingHour,
             )
         }
+    }
+}
+
+/// One replication's value of a measure.
+type Of<'a> = Box<dyn Fn(&ReplicationResult) -> f64 + 'a>;
+
+/// What each object with `cost:` rates cost, and the model's total and cost
+/// per part shipped, over each replication's measured period.
+fn costs(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) -> Vec<Measure> {
+    let (period_hours, _, per_unit) = per_period(spec, outputs);
+    let Costs {
+        sources,
+        servers,
+        resources,
+        vehicles,
+        conveyors,
+    } = &outputs.costs;
+    // Units of capacity; the shares of all time working (on shift or in
+    // overtime) and in overtime; the share of working time busy; hours
+    // measured.
+    let time_cost = |c: &TimeCost, units: f64, on: f64, overtime: f64, busy: f64, hours: f64| {
+        let regular = (on - overtime).max(0.0);
+        units
+            * hours
+            * (c.per_hour * regular + c.overtime_per_hour * overtime + c.busy_per_hour * busy * on)
     };
+    // Each object's cost over the measured period.
+    let mut parts: Vec<(&'static str, &str, Of)> = Vec::new();
+    for (i, c) in sources.iter().enumerate() {
+        let Some(c) = *c else { continue };
+        parts.push((
+            "source",
+            &spec.sources[i].name,
+            Box::new(move |r: &ReplicationResult| {
+                let s = &r.sources[i];
+                c.per_part * (s.created - s.lost) as f64 + c.per_order * s.orders as f64
+            }),
+        ));
+    }
+    for (i, c) in servers.iter().enumerate() {
+        let Some(c) = *c else { continue };
+        let s = &spec.servers[i];
+        // A batch server's unit is one batch.
+        let units = match s.kind {
+            ServerKind::Batch(n) => f64::from(s.capacity) / f64::from(n),
+            _ => f64::from(s.capacity),
+        };
+        parts.push((
+            "server",
+            &s.name,
+            Box::new(move |r: &ReplicationResult| {
+                let s = &r.servers[i];
+                let hours = r.measured / 3600.0;
+                time_cost(&c, units, 1.0 - s.off_shift, s.overtime, s.busy, hours)
+            }),
+        ));
+    }
+    for (i, c) in resources.iter().enumerate() {
+        let Some(c) = *c else { continue };
+        let units = f64::from(spec.resources[i].capacity);
+        parts.push((
+            "resource",
+            &spec.resources[i].name,
+            Box::new(move |r: &ReplicationResult| {
+                let res = &r.resources[i];
+                let hours = r.measured / 3600.0;
+                time_cost(
+                    &c,
+                    units,
+                    1.0 - res.off_shift,
+                    res.overtime,
+                    res.busy,
+                    hours,
+                )
+            }),
+        ));
+    }
+    for (i, c) in conveyors.iter().enumerate() {
+        let Some(rate) = *c else { continue };
+        parts.push((
+            "queue",
+            &spec.conveyors[i].name,
+            Box::new(move |r: &ReplicationResult| {
+                rate * r.conveyors[i].mean_parts * r.measured / 3600.0
+            }),
+        ));
+    }
+    for (i, c) in vehicles.iter().enumerate() {
+        let Some(c) = *c else { continue };
+        let units = f64::from(spec.vehicles[i].count);
+        parts.push((
+            "vehicles",
+            &spec.vehicles[i].name,
+            Box::new(move |r: &ReplicationResult| {
+                time_cost(&c, units, 1.0, 0.0, r.vehicles[i].busy, r.measured / 3600.0)
+            }),
+        ));
+    }
+    let rate = |amount: f64, r: &ReplicationResult| amount / r.measured * 3600.0 * period_hours;
+    let mut out: Vec<Measure> = parts
+        .iter()
+        .map(|(object_type, object, f)| Measure {
+            object_type,
+            object: object.to_string(),
+            name: "cost".into(),
+            unit: per_unit,
+            values: results.iter().map(|r| rate(f(r), r)).collect(),
+        })
+        .collect();
+    let total = |r: &ReplicationResult| parts.iter().map(|(_, _, f)| f(r)).sum::<f64>();
+    out.push(Measure {
+        object_type: "model",
+        object: "model".into(),
+        name: "total cost".into(),
+        unit: per_unit,
+        values: results.iter().map(|r| rate(total(r), r)).collect(),
+    });
+    out.push(Measure {
+        object_type: "model",
+        object: "model".into(),
+        name: "cost per part".into(),
+        unit: Unit::Money,
+        values: results
+            .iter()
+            .map(|r| {
+                let shipped: u64 = r.sinks.iter().map(|s| s.exited).sum();
+                total(r) / shipped as f64
+            })
+            .collect(),
+    });
+    out
+}
+
+fn collect_selected(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) -> Vec<Measure> {
+    let wants = |item| outputs.summary.contains(&item);
+    // Parts counted over the measured period, as a rate.
+    let (hours, per_unit, _) = per_period(spec, outputs);
     let rate = move |count: u64, r: &ReplicationResult| count as f64 / r.measured * 3600.0 * hours;
     let types_at = spec.types_at();
     let mut out = Vec::new();
@@ -377,4 +544,80 @@ pub fn collect(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult]) ->
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One part a minute, 30 s each on a two-slot machine: busy a quarter
+    /// of the time, and nobody waits.
+    const COSTED: &str = r#"
+format: simulancer/0.1
+name: costed
+entities: { part: {} }
+resources:
+  operator: { capacity: 2, cost: { per_hour: 20 } }
+sources:
+  arrivals: { creates: part, interarrival: "1 min", cost: { per_part: 2 } }
+servers:
+  machine: { capacity: 2, process_time: "30 s", needs: { operator: 1 }, cost: { per_hour: 60, busy_per_hour: 30 } }
+queues:
+  q_in: { from: arrivals, to: machine, cost: { per_part_hour: 100 } }
+  q_out: { from: machine, to: done }
+sinks:
+  done: {}
+experiment: { replications: 1, warmup: "1 h", run_length: "10 h", seed: 1 }
+"#;
+
+    fn value(measures: &[Measure], object: &str, name: &str) -> f64 {
+        measures
+            .iter()
+            .find(|m| m.object == object && m.name == name)
+            .unwrap_or_else(|| panic!("no {object} {name}"))
+            .values[0]
+    }
+
+    #[test]
+    fn costs_per_hour_and_per_part() {
+        let model = simulancer_model::load_str(COSTED).unwrap();
+        let result = simulancer_engine::simulate(&model.spec, 1, &mut simulancer_engine::NoTrace);
+        let measures = collect(&model.spec, &model.outputs, &[result]);
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-6 * b.max(1.0);
+        // Two units, each 60 an hour plus 30 for the quarter of it busy.
+        let machine = value(&measures, "machine", "cost");
+        assert!(close(machine, 2.0 * (60.0 + 30.0 * 0.25)), "{machine}");
+        assert!(close(value(&measures, "operator", "cost"), 40.0));
+        let arrivals = value(&measures, "arrivals", "cost");
+        assert!((arrivals - 120.0).abs() <= 0.2, "{arrivals}");
+        assert_eq!(value(&measures, "q_in", "cost"), 0.0);
+        let total = value(&measures, "model", "total cost");
+        assert!(close(total, machine + 40.0 + arrivals), "{total}");
+        let per_part = value(&measures, "model", "cost per part");
+        assert!((per_part - total / 60.0).abs() < 0.01, "{per_part}");
+
+        // Each object's cost is its last measure; the totals come last.
+        let cost_at = measures
+            .iter()
+            .position(|m| m.object == "machine" && m.name == "cost")
+            .unwrap();
+        assert_eq!(measures[cost_at - 1].object, "machine");
+        assert_ne!(measures[cost_at + 1].object, "machine");
+        let n = measures.len();
+        assert_eq!(
+            (measures[n - 2].name.as_str(), measures[n - 2].unit),
+            ("total cost", Unit::MoneyPerHour)
+        );
+        assert_eq!(
+            (measures[n - 1].name.as_str(), measures[n - 1].unit),
+            ("cost per part", Unit::Money)
+        );
+
+        // Without rates, no cost measures.
+        let plain =
+            simulancer_model::load_str(include_str!("../../../examples/two-cells.yaml")).unwrap();
+        assert!(!plain.outputs.costs.any());
+        let names = collect(&plain.spec, &plain.outputs, &[]);
+        assert!(names.iter().all(|m| !m.name.contains("cost")));
+    }
 }

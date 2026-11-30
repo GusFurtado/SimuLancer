@@ -218,6 +218,8 @@
   .field .message { color: var(--danger); font-size: 12px; margin-top: 3px; }
   .group { border-top: 1px solid var(--grid); padding-top: 10px; margin-top: 4px; }
   .group-title { font-size: 12px; font-weight: 600; margin-bottom: 8px; color: var(--ink-2); }
+  details.group > summary.group-title { cursor: pointer; list-style-position: inside; }
+  details.group:not([open]) > summary.group-title { margin-bottom: 0; }
   .row { display: flex; gap: 8px; }
   .row > * { flex: 1; }
   .order-item { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }

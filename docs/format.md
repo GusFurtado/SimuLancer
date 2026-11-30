@@ -112,12 +112,13 @@ Each object's keys are in [Model files](models.md). Beyond the keys, a model is 
 - **Part types fit:** every part type that can reach a server has a process time and a route; an assembly's kit and the types that reach it match.
 - **Carried resources** (`takes`) are given back (`gives_back`) on every way to a sink.
 - **Values are in range:** probabilities add up to 1, percentages are between 0 and 100, times aren't negative.
+- **Costs** (`cost` on sources, servers, queues, vehicles and resources) are numbers of zero or more, and only the rates that kind of object takes.
 
 The loader reports every problem it finds, not only the first, each with its line.
 
 ## Semantics
 
-How objects behave (when a server takes a part, how a conveyor accumulates, how a failure clock runs, how a shift ends) is described in [Model files](models.md) and, rule by rule, at the top of `crates/engine/src/sim.rs`. Two rules any implementation must follow to give the same numbers:
+How objects behave (when a server takes a part, how a conveyor accumulates, how a failure clock runs, how a shift ends) is described in [Model files](models.md) and, rule by rule, at the top of `crates/engine/src/sim.rs`. Costs aren't simulated: they're worked out from each replication's results, as [Model files](models.md#costs) says. Two rules any implementation must follow to give the same numbers:
 
 - **Time is integer microseconds**, and events at the same time run in the order they were scheduled.
 - **Random streams are named:** each object draws from a stream derived from the seed, the replication number and the object's name, using SimuLancer's generator and sampling methods (`crates/engine/src/rng.rs`). Results are only identical with the same streams.
