@@ -1389,7 +1389,9 @@ function panel(tree) {
         field("When the conveyor is full", `${p}.when_blocked`, "select", ["wait", "drop"]),
         scheduleField(tree, `${p}.schedule`, "Parts arrive"),
         setsField(tree, p, say("on each new part")),
-        outputRule(tree, p, outputs));
+        outputRule(tree, p, outputs),
+        costSection(p, [["per_part", say(node.restocks ? "Each part delivered" : "Each part that arrives")],
+          ...(node.restocks ? [["per_order", "Each order placed"]] : [])]));
     case "servers":
       return el("div", {}, header,
         kindField(tree, p),
@@ -1406,7 +1408,8 @@ function panel(tree) {
         setsField(tree, p, say("when a part is done, before it leaves")),
         inputRule(tree, p, inputs),
         outputRule(tree, p, outputs),
-        failures(tree, p));
+        failures(tree, p),
+        costSection(p, timeRates(tree, node, node.batch ? "each batch" : "each slot")));
     case "conveyors":
       return el("div", {}, header,
         el("p", { class: "hint", style: "margin: 0 0 12px" }, `${node.from} → ${node.to}`),
@@ -1424,7 +1427,8 @@ function panel(tree) {
         queueOrderField(tree, p),
         field("Target wait (for a service level)", `${p}.target_wait`, "text", [], "none, e.g. 5 min"),
         patienceField(tree, p),
-        countField(say("Starts with (parts in it at the start)"), `${p}.starts_with`, "none", "f-starts-with"));
+        countField(say("Starts with (parts in it at the start)"), `${p}.starts_with`, "none", "f-starts-with"),
+        costSection(p, [["per_part_hour", say("Per hour, each part waiting")]]));
     default:
       return el("div", {}, header, el("p", { class: "hint" }, say("Sinks take every part; there's nothing to set.")));
   }
@@ -1813,7 +1817,8 @@ function resourcesPanel(tree) {
         hint: say("Outside these periods none are on duty; a unit busy when its period ends finishes its part first.") }),
       scheduleField(tree, `resources.${r}.schedule`, "Available"),
       resourceOrderField(tree, r),
-      crewLookField(tree, r))),
+      crewLookField(tree, r),
+      costSection(`resources.${r}`, timeRates(tree, tree.resources[r], "each unit")))),
     el("button", { id: "add-resource", onclick: () => setChange(`resources.${freeName(tree, "operator")}`, { capacity: 1 }) }, "+ Resource"));
 }
 
@@ -1903,7 +1908,8 @@ function vehiclesPanel(tree) {
       el("div", { class: "row" },
         field("Load time", `vehicles.${f}.load_time`, "text", [], "0 s"),
         field("Unload time", `vehicles.${f}.unload_time`, "text", [], "0 s")),
-      field("Start at", `vehicles.${f}.home`, "select", homes))),
+      field("Start at", `vehicles.${f}.home`, "select", homes),
+      costSection(`vehicles.${f}`, [["per_hour", "Per hour, each vehicle"], ["busy_per_hour", "Extra per hour busy, each vehicle"]]))),
     el("button", { id: "add-vehicles", onclick: () => setChange(`vehicles.${freeName(tree, "forklifts")}`, { count: 1, speed: "1.5 m/s", home: homes[0] || "" }) }, "+ Vehicles"));
 }
 
@@ -2472,6 +2478,61 @@ function queueOrderField(tree, p) {
     error ? el("div", { class: "message" }, error.message) : null);
 }
 
+// --- costs -------------------------------------------------------------------------------------
+
+/** Cost sections opened by hand, kept open across renders while still empty. */
+const openCosts = new Set();
+
+/** The hourly rates of a server or resource; overtime only when its schedule
+ *  finishes the work in hand. */
+function timeRates(tree, node, each) {
+  const overtime = node?.schedule && tree.schedules?.[node.schedule]?.finish_work;
+  return [["per_hour", `Per hour on shift, ${each} (busy or not)`], ["busy_per_hour", `Extra per hour busy, ${each}`],
+    ...(overtime ? [["overtime_per_hour", `Per hour of overtime, ${each}`, "same as per hour"]] : [])];
+}
+
+/** What an object costs: a closed section until it has a rate. Rates are
+ *  plain numbers in one currency for the whole model. */
+function costSection(p, rates) {
+  const path = `${p}.cost`;
+  const cost = getAt(currentTree(), path);
+  const used = cost && Object.keys(cost).length > 0;
+  const details = el("details", { class: "group cost", ...(used || openCosts.has(path) ? { open: "" } : {}) },
+    el("summary", { class: "group-title" }, used ? `Cost · ${Object.keys(cost).length} rate${Object.keys(cost).length === 1 ? "" : "s"}` : "Cost"),
+    el("p", { class: "hint", style: "margin: 0 0 8px" }, "Plain numbers, in the same currency for the whole model. Empty is no cost."),
+    ...rates.map(([key, label, placeholder]) => costRate(path, key, label, placeholder ?? "none")));
+  details.addEventListener("toggle", () => { if (details.open) openCosts.add(path); else openCosts.delete(path); });
+  return details;
+}
+
+/** One rate: a number of zero or more, or empty for none. Clearing the last
+ *  rate removes the `cost` map. */
+function costRate(costPath, key, label, placeholder) {
+  const path = `${costPath}.${key}`;
+  const value = getAt(currentTree(), path);
+  const error = errorFor(path);
+  const id = `f-${path.replace(/\W/g, "-")}`;
+  return el("div", { class: `field${isChanged(path) ? " changed" : ""}${error ? " error" : ""}` },
+    el("label", { for: id }, label,
+      isChanged(path) ? el("button", { class: "reset", onclick: () => resetChange(path), title: "Back to the base model's value" }, "reset") : null),
+    el("input", {
+      id, value: value ?? "", placeholder, inputmode: "decimal", "data-cost": key,
+      onchange: e => {
+        const raw = e.target.value.trim().replace(",", ".");
+        const v = raw === "" ? null : /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
+        batch(() => {
+          // A change can't add a key under a map that isn't there: the first rate adds the map.
+          if (getAt(currentTree(), costPath) === undefined) { if (v !== null) setChange(costPath, { [key]: v }); }
+          else setChange(path, v);
+          const left = getAt(currentTree(), costPath);
+          if (left && !Object.keys(left).length) setChange(costPath, null);
+        });
+      },
+    }),
+    exposeButton(label, path, value, null),
+    error ? el("div", { class: "message" }, error.message) : null);
+}
+
 function failures(tree, p) {
   const path = `${p}.failures`;
   const list = getAt(tree, path) || [];
@@ -2652,8 +2713,9 @@ function renderDecisions(content) {
       const m = measures[Number(e.target.value)];
       if (!m) return;
       if (!d.results.length) d.results = clone((state.exposed?.results || []).map(r => ({ label: r.label, object: r.object, measure: r.measure, ...(r.better !== "neither" ? { better: r.better } : {}) })));
-      const better = m.measure === "throughput" ? "higher" : ["time in system", "blocked", "failed", "full", "lost"].includes(m.measure) ? "lower" : undefined;
-      d.results.push({ label: `${m.object} ${m.measure}`, object: m.object, measure: m.measure, ...(better ? { better } : {}) });
+      const better = m.measure === "throughput" ? "higher" : ["time in system", "blocked", "failed", "full", "lost", "cost", "total cost", "cost per part"].includes(m.measure) ? "lower" : undefined;
+      const label = m.object_type === "model" ? say(m.measure.charAt(0).toUpperCase() + m.measure.slice(1)) : `${m.object} ${m.measure}`;
+      d.results.push({ label, object: m.object, measure: m.measure, ...(better ? { better } : {}) });
       scheduleCheck();
       renderEditor();
     },

@@ -402,6 +402,33 @@ sinks:
 
 Every part must be able to reach a sink, and every server must be reachable from a source.
 
+## Costs
+
+```yaml
+resources:
+  clerk: { capacity: 3, schedule: open, cost: { per_hour: 25, overtime_per_hour: 37.5 } }
+servers:
+  oven: { capacity: 2, process_time: "40 min", cost: { per_hour: 6, busy_per_hour: 14 } }
+sources:
+  orders: { creates: order, interarrival: "exponential(5 min)", cost: { per_part: 12 } }
+queues:
+  line: { from: door, to: desk, cost: { per_part_hour: 40 } }
+```
+
+`cost` on an object gives its rates, as plain numbers in one currency for the whole model. Every rate is optional; an object without `cost` costs nothing.
+
+| Object | Rates |
+|---|---|
+| Servers, resources | `per_hour`: each unit of capacity, per hour on shift, busy or not. `busy_per_hour`: on top, per hour a unit is busy. `overtime_per_hour`: each unit, per hour of overtime (`finish_work`); `per_hour` if left out. |
+| Vehicles | `per_hour`: each vehicle, all the time. `busy_per_hour`: on top, per hour a vehicle is busy. |
+| Sources | `per_part`: each part that comes in (arrivals lost at a full queue don't count; when restocking, each part delivered). `per_order`: each order placed, when restocking. |
+| Queues | `per_part_hour`: each part waiting, per hour: holding stock, or what a customer's wait costs. |
+
+- **A unit** is a slot of a server (one batch, for a batch server), a unit of a resource or a vehicle. A server with `capacity: 2` and `per_hour: 6` costs 12 an hour on shift.
+- **Off shift** costs nothing. While a server is failed, `per_hour` still counts.
+- **Results:** each object with a rate reports its *cost*, and the model reports *total cost*, both per `throughput_per` (an hour by default), and *cost per part*: the total over the parts that reached a sink. They're in the report's *What it costs* section and in the result files, with object `model` for the two totals, whatever `outputs.summary` lists, and can be [expected results](#expected-results-expect) (`{ object: model, measure: total cost, at_most: 6500 }`) or key results.
+- **Rates are numbers in the model**, so a rate can be a [decision](scenarios.md) like any other number. Costs are worked out from the results after each run: they never change the random numbers, so comparing two scenarios' costs is as precise as comparing their other results.
+
 ## Experiment
 
 ```yaml
@@ -428,7 +455,7 @@ outputs:
 
 - `event_log` writes every event of one replication (the first, or `simulancer run --log-replication`): `jsonl` is what the animation replays, `parquet` is the same events in a file about a tenth of the size, for pandas, R or DuckDB, and `[jsonl, parquet]` writes both. None by default. See [The event log](results.md#the-event-log).
 - `summary` lists which measures to report; all of them by default.
-- `throughput_per` sets what every throughput is counted per. `hour`, `day` and `week` are calendar time: a line that works 80 hours a week and ships 1,900 machines a week reports 11.3 /h. A schedule's name counts per hour of that schedule's working time instead: the same line reports 23.8 /working h with `throughput_per: two_shifts`.
+- `throughput_per` sets what every throughput (and every [cost](#costs)) is counted per. `hour`, `day` and `week` are calendar time: a line that works 80 hours a week and ships 1,900 machines a week reports 11.3 /h. A schedule's name counts per hour of that schedule's working time instead: the same line reports 23.8 /working h with `throughput_per: two_shifts`.
 
 ## Expected results (`expect`)
 

@@ -225,6 +225,8 @@ struct ServerState {
     /// Slots open now: the capacity, or its value at this time of day.
     open: usize,
     overtime: TimeAverage,
+    /// Slots on duty while in overtime (for costs).
+    overtime_units: TimeAverage,
     off: TimeAverage,
     processed: u64,
     failure_count: u64,
@@ -467,6 +469,8 @@ struct ResourceState {
     /// The shift is over, but units still go to work in hand.
     closing: bool,
     overtime: TimeAverage,
+    /// Units on duty while in overtime (for costs).
+    overtime_units: TimeAverage,
     busy: TimeAverage,
     off: TimeAverage,
 }
@@ -599,6 +603,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                         .map_or(s.capacity, |p| p.at(SimTime::ZERO))
                         as usize,
                     overtime: TimeAverage::default(),
+                    overtime_units: TimeAverage::default(),
                     off: TimeAverage::default(),
                     processed: 0,
                     failure_count: 0,
@@ -680,6 +685,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                     off_shift: false,
                     closing: false,
                     overtime: TimeAverage::default(),
+                    overtime_units: TimeAverage::default(),
                     busy: TimeAverage::default(),
                     off: TimeAverage::default(),
                 })
@@ -2642,8 +2648,8 @@ impl<'a, O: Observer> Sim<'a, O> {
     }
 
     /// What a server's time averages should hold now: off, busy, blocked,
-    /// failed, waiting for resources, overtime.
-    fn server_sample(&self, server: usize) -> [u64; 6] {
+    /// failed, waiting for resources, overtime, slots on duty in overtime.
+    fn server_sample(&self, server: usize) -> [u64; 7] {
         let s = &self.servers[server];
         let capacity = u64::from(self.spec.servers[server].capacity);
         // Slots it could work with: none off shift; with a capacity by time
@@ -2676,6 +2682,7 @@ impl<'a, O: Observer> Sim<'a, O> {
             failed,
             u64::from(s.waiting_for_resources),
             u64::from(s.closing),
+            if s.closing { available } else { 0 },
         ]
     }
 
@@ -2688,7 +2695,15 @@ impl<'a, O: Observer> Sim<'a, O> {
 
     fn sample_server(&mut self, server: usize) {
         let now = self.now;
-        let [off, busy, blocked, failed, waiting, overtime] = self.server_sample(server);
+        let [
+            off,
+            busy,
+            blocked,
+            failed,
+            waiting,
+            overtime,
+            overtime_units,
+        ] = self.server_sample(server);
         let s = &mut self.servers[server];
         s.off.set(now, off);
         s.busy.set(now, busy);
@@ -2696,6 +2711,7 @@ impl<'a, O: Observer> Sim<'a, O> {
         s.failed.set(now, failed);
         s.waiting.set(now, waiting);
         s.overtime.set(now, overtime);
+        s.overtime_units.set(now, overtime_units);
     }
 
     fn sample_conveyor(&mut self, conveyor: usize) {
@@ -2769,6 +2785,12 @@ impl<'a, O: Observer> Sim<'a, O> {
             };
             r.off.set(now, u64::from(off));
             r.overtime.set(now, u64::from(r.closing));
+            let on_duty = match spec.capacity_by_time {
+                Some(_) => r.capacity.max(r.in_use).min(spec.capacity),
+                None => spec.capacity,
+            };
+            r.overtime_units
+                .set(now, if r.closing { u64::from(on_duty) } else { 0 });
         }
     }
 
@@ -2789,6 +2811,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                 s.failed.current(),
                 s.waiting.current(),
                 s.overtime.current(),
+                s.overtime_units.current(),
             ];
             assert_eq!(
                 held,
@@ -2833,6 +2856,7 @@ impl<'a, O: Observer> Sim<'a, O> {
             s.waiting.reset(now);
             s.off.reset(now);
             s.overtime.reset(now);
+            s.overtime_units.reset(now);
         }
         for l in &mut self.lines {
             l.moves = 0;
@@ -2850,6 +2874,7 @@ impl<'a, O: Observer> Sim<'a, O> {
             r.busy.reset(now);
             r.off.reset(now);
             r.overtime.reset(now);
+            r.overtime_units.reset(now);
         }
         for c in &mut self.conveyors {
             c.entered = 0;
@@ -2929,6 +2954,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                         failures: s.failure_count,
                         waiting_for_resources: s.waiting.mean() / on,
                         overtime: s.overtime.mean(),
+                        overtime_on_duty: s.overtime_units.mean() / capacity,
                         changeovers: s.changeovers,
                         changeover: s.setup_time
                             / (capacity * self.spec.experiment.run_length.as_secs_f64() * on),
@@ -2968,6 +2994,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                         busy: r.busy.mean() / f64::from(spec.capacity) / working_share(off_shift),
                         off_shift,
                         overtime: r.overtime.mean(),
+                        overtime_on_duty: r.overtime_units.mean() / f64::from(spec.capacity),
                     }
                 })
                 .collect(),

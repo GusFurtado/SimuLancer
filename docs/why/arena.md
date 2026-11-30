@@ -79,7 +79,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 - **3D.** Arena animates in 3D; SimuLancer in 2D.
 - **Logic modules** (Hold, Signal, Search, Match) and **global variables**. SimuLancer's logic is attributes, formulas and routing rules; models that coordinate entities through signals don't fit yet. Whether to add an escape hatch for such logic is open ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
 - **Custom statistics** (Record, Statistic): only the built-in measures are reported.
-- **Value-added and non-value-added time**, and cost reports.
+- **Value-added and non-value-added time**, and costs split that way. Costs themselves are there: rates per hour on resources and servers, per part and per hour of waiting (see [Costs](../guides/costs.md)).
 - **Reading and writing files** during a run.
 - **An optimizer** that searches over several decisions at once.
 - **Maturity.** Decades of users, courses, consultants and a textbook. SimuLancer is young, has one maintainer, and its model format can still change.

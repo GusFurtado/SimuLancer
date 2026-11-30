@@ -16,10 +16,11 @@ The same model with the same seed gives byte-identical files, whatever the numbe
 
 ## The report
 
-- **Headline tiles:** throughput and time in system at the sinks, and how often sources were stopped or lost parts. Each comes with its 95% confidence interval and the range across replications.
+- **Headline tiles:** throughput and time in system at the sinks, how often sources were stopped or lost parts, and the total cost and cost per part when the model has [costs](models.md#costs). Each comes with its 95% confidence interval and the range across replications.
 - **Where each server's time goes:** busy, blocked (its output was full), failed and idle (nothing to work on), as shares of its capacity over the measured time (over its shifts, for a server with a schedule).
 - **How full the conveyors run:** mean parts against capacity, and how often each conveyor was full.
 - **Queues:** how many wait on average and at most, how long each waits (mean and 90th percentile), the share served within the target wait where the model sets one, and how often a limited queue is full.
+- **What it costs:** with [costs](models.md#costs), each object's cost and its share of the total.
 - **Variation across replications:** one dot per replication with the mean and its confidence interval, so a single lucky run can't pass for the answer.
 - **Warm-up check:** parts in the system over time, with the model's warm-up shaded and a suggested one. See [Warm-up](methods/warmup.md).
 - **Replications check:** whether the key results' intervals are as narrow as the model's precision asks (± 5% by default), and about how many replications would make them so. See [How many replications](methods/replications.md#how-many-replications).
@@ -29,7 +30,7 @@ Every chart has tooltips with the confidence intervals, and every value is also 
 
 ## `summary.json`
 
-Values are in standard units (seconds, fractions, parts, parts per hour), with the unit spelled out:
+Values are in standard units (seconds, fractions, parts, parts per hour), with the unit spelled out. Costs are in the model's currency: `cost` for an amount, and `cost/h`, `cost/day`, `cost/week` or `cost/working h` per period; the model's total cost and cost per part have `object_type` and `object` `model`.
 
 ```json
 {

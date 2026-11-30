@@ -132,6 +132,8 @@ pub struct RawSource {
     /// Attribute -> formula, set on each new part.
     #[serde(default)]
     pub sets: OrderedMap<Spanned<Scalar>>,
+    /// Cost rates: `per_part`, and `per_order` when restocking.
+    pub cost: Option<RawCost>,
 }
 
 /// A whole number of parts: `20`, `{ min: 20, max: 30 }` (each value
@@ -520,6 +522,8 @@ pub struct RawServer {
     /// Attribute -> formula, set on each part when its processing finishes.
     #[serde(default)]
     pub sets: OrderedMap<Spanned<Scalar>>,
+    /// Cost rates per unit of capacity.
+    pub cost: Option<RawCost>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -587,6 +591,8 @@ pub struct RawQueue {
     pub order: Option<Spanned<RawQueueOrder>>,
     /// How long a part waits before giving up: one time, or one per part type.
     pub patience: Option<Spanned<RawPerType>>,
+    /// Cost rate: `per_part_hour`, for each part waiting.
+    pub cost: Option<RawCost>,
 }
 
 /// Parts carried from one object to another by a vehicle.
@@ -621,6 +627,8 @@ pub struct RawFleet {
     pub unload_time: Option<Spanned<Scalar>>,
     /// Where they are when the run starts.
     pub home: Spanned<String>,
+    /// Cost rates per vehicle.
+    pub cost: Option<RawCost>,
 }
 
 /// `150`, or `{ pallet: 150 }` when the part type has to be named.
@@ -665,6 +673,25 @@ impl<'de> Deserialize<'de> for RawStartsWith {
 #[serde(deny_unknown_fields)]
 pub struct RawSink {}
 
+/// What an object costs (`cost:`), as plain numbers in one currency. Which
+/// rates apply depends on the object; the builder checks them.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawCost {
+    /// Each unit (or vehicle), per hour it's available: on shift, busy or not.
+    pub per_hour: Option<Spanned<f64>>,
+    /// On top of `per_hour`, per hour a unit is busy.
+    pub busy_per_hour: Option<Spanned<f64>>,
+    /// Each unit, per hour of overtime (`finish_work`); `per_hour` if absent.
+    pub overtime_per_hour: Option<Spanned<f64>>,
+    /// Sources: each part created (or delivered, when restocking).
+    pub per_part: Option<Spanned<f64>>,
+    /// Restocking sources: each order placed.
+    pub per_order: Option<Spanned<f64>>,
+    /// Queues: each part waiting, per hour.
+    pub per_part_hour: Option<Spanned<f64>>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawResource {
@@ -672,6 +699,8 @@ pub struct RawResource {
     pub schedule: Option<Spanned<String>>,
     /// Servers that get units first, highest priority first.
     pub order: Option<Spanned<Vec<Spanned<String>>>>,
+    /// Cost rates per unit.
+    pub cost: Option<RawCost>,
 }
 
 /// Working times that repeat every week.

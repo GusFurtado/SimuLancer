@@ -107,6 +107,53 @@ pub struct Outputs {
     pub event_log: EventLog,
     pub summary: Vec<SummaryItem>,
     pub throughput_per: ThroughputPer,
+    /// Cost rates set on objects (`cost:`): the run reports costs when any is.
+    pub costs: Costs,
+}
+
+/// Cost rates (`cost:` on objects), plain numbers in the model's one
+/// currency, indexed like the spec's objects.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Costs {
+    pub sources: Vec<Option<PartCost>>,
+    pub servers: Vec<Option<TimeCost>>,
+    pub resources: Vec<Option<TimeCost>>,
+    pub vehicles: Vec<Option<TimeCost>>,
+    /// Indexed like `Spec::conveyors`; only queues have one: each part
+    /// waiting, per hour.
+    pub conveyors: Vec<Option<f64>>,
+}
+
+impl Costs {
+    /// Whether the model sets any cost.
+    pub fn any(&self) -> bool {
+        self.sources.iter().any(Option::is_some)
+            || self.servers.iter().any(Option::is_some)
+            || self.resources.iter().any(Option::is_some)
+            || self.vehicles.iter().any(Option::is_some)
+            || self.conveyors.iter().any(Option::is_some)
+    }
+}
+
+/// What a unit of capacity (a server slot, a resource unit, a vehicle)
+/// costs per hour.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TimeCost {
+    /// Per hour it's available (on shift), busy or not.
+    pub per_hour: f64,
+    /// On top, per hour it's busy.
+    pub busy_per_hour: f64,
+    /// Per hour of overtime (`finish_work`).
+    pub overtime_per_hour: f64,
+}
+
+/// What a source's parts cost.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PartCost {
+    /// Each part created (or delivered, when restocking).
+    pub per_part: f64,
+    /// Each order placed (restocking).
+    pub per_order: f64,
 }
 
 /// What throughput is counted per.
