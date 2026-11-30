@@ -735,4 +735,61 @@ b.wait("return document.querySelector('.route .message')?.textContent.includes(\
 b.js("const i = document.querySelector('[data-when=\"0\"]'); i.value = 'due < now'; i.dispatchEvent(new Event('change'))")
 b.wait("return document.querySelector('[data-when]') !== null && document.querySelector('.route .message') === null", 10)
 b.screenshot(f"{out}/17-routes-by-condition.png")
+set_value("save-message", "Kiosk by due date", "input")
+b.js("document.getElementById('save').click()")
+b.wait("return document.getElementById('pending')?.textContent === 'all changes saved'", 10)
+
+# --- Measures: results of the model's own, a definition edited on the right.
+define("measures")
+b.wait("return document.getElementById('add-measure') !== null", 10)
+check(b.js("return document.getElementById('define-measures').textContent") == "Measuresnone yet", "no measures yet")
+b.js("document.getElementById('add-measure').click()")
+b.wait("return document.querySelector('[data-measure=lead_time]') !== null")
+check(b.js("return document.getElementById('f-measures-lead_time-from').value") == "door", "from the first source")
+check(b.js("return document.getElementById('f-measures-lead_time-to').value") == "exit", "to the first sink")
+check("exit" not in b.js("return [...document.querySelectorAll('#f-measures-lead_time-from option')].map(o => o.value)"), "no measure starts at a sink")
+set_value("f-measures-lead_time-to", "tellers")
+b.wait("return document.getElementById('f-measures-lead_time-when') !== null")
+check(b.js("return document.querySelectorAll('[data-measure=lead_time] [data-check]').length") == 3, "three customer types to pick from")
+set_value("f-measures-lead_time-when", "due + 1 h")
+b.wait("return document.querySelector('[data-measure=lead_time] .message')?.textContent.includes('`when` is a condition')", 10)
+set_value("f-measures-lead_time-when", "due < now")
+b.wait("return document.querySelector('[data-measure=lead_time] .message') === null && !document.getElementById('save').disabled", 10)
+# Renaming an object renames it in the measures that name it.
+click_obj("tellers")
+b.wait("return document.querySelector('.panel h3')?.textContent === 'tellers'")
+set_value("f-name", "counters")
+define("measures")
+b.wait("return document.getElementById('f-measures-lead_time-to')?.value === 'counters'", 10)
+# A second measure: the customers waiting in both lines together.
+b.js("document.getElementById('add-measure').click()")
+b.wait("return document.querySelector('[data-measure=lead_time_2]') !== null")
+set_value("f-measure-kind-lead_time_2", "level")
+b.wait("return document.querySelectorAll('[data-measure=lead_time_2] [data-check]').length > 0")
+check(b.js("return [...document.querySelectorAll('[data-measure=lead_time_2] [data-check]')].filter(c => c.checked).map(c => c.dataset.check)") == ["kiosk"], "a new level starts with the first server")
+b.js("document.querySelector('[data-measure=lead_time_2] [data-check=kiosk]').click()")
+b.js("document.querySelector('[data-measure=lead_time_2] [data-check=teller_line]').click()")
+b.js("document.querySelector('[data-measure=lead_time_2] [data-check=advisor_line]').click()")
+b.js("const i = document.querySelector('[data-measure=lead_time_2] input[aria-label]'); i.value = 'waiting'; i.dispatchEvent(new Event('change'))")
+b.wait("return document.querySelector('[data-measure=waiting]') !== null && !document.getElementById('save').disabled", 10)
+b.screenshot(f"{out}/18-measures.png")
+set_value("save-message", "Measures", "input")
+b.js("document.getElementById('save').click()")
+b.wait("return document.getElementById('pending')?.textContent === 'all changes saved'", 10)
+model = json.load(urllib.request.urlopen(url + "/api/v1/projects/bank-branch"))["tree"]
+expected = {
+    "lead_time": {"from": "door", "to": "counters", "when": "due < now"},
+    "waiting": {"level": ["teller_line", "advisor_line"]},
+}
+check(model.get("measures") == expected, f"measures saved: {model.get('measures')}")
+# Saving another change keeps them as they are.
+define("experiment")
+b.wait("return document.getElementById('f-experiment-seed') !== null", 10)
+set_value("f-experiment-seed", "7")
+b.wait("return document.getElementById('pending')?.textContent === '1 unsaved change'", 10)
+set_value("save-message", "Another seed", "input")
+b.js("document.getElementById('save').click()")
+b.wait("return document.getElementById('pending')?.textContent === 'all changes saved'", 10)
+model = json.load(urllib.request.urlopen(url + "/api/v1/projects/bank-branch"))["tree"]
+check(model.get("measures") == expected, f"measures kept: {model.get('measures')}")
 print("web UI sessions (Modeling and Simulation): all checks passed")

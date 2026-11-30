@@ -7,9 +7,9 @@ use serde_saphyr::Spanned;
 use simulancer_engine::SimTime;
 use simulancer_engine::spec::{
     Arrivals, Attribute, Changeover, ConnectionKind, Conveyor, Count, Distribution, Experiment,
-    Expr, Failure, FailureClock, Fleet, InputRule, MAX_ATTRIBUTES, MAX_CARRIED, Node, OnFailure,
-    OrderQuantity, PacedLine, PerType, QueueOrder, Resource, Restock, Routing, Schedule, Server,
-    ServerKind, Sink, Source, Spec, WhenBlocked,
+    Expr, Failure, FailureClock, Fleet, InputRule, MAX_ATTRIBUTES, MAX_CARRIED, MAX_TIMED, Measure,
+    MeasureKind, Node, OnFailure, OrderQuantity, PacedLine, PartFilter, PerType, Place, QueueOrder,
+    Resource, Restock, Routing, Schedule, Server, ServerKind, Sink, Source, Spec, WhenBlocked,
 };
 
 use crate::ThroughputPer;
@@ -742,6 +742,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
             name: name.value.clone(),
         });
     }
+    let measures = b.measures(&raw, &objects, &types, &names);
     if raw.sources.0.is_empty() {
         b.diagnostics.push(Diagnostic {
             position: None,
@@ -871,6 +872,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
         schedules,
         vehicles,
         lines,
+        measures,
         experiment: experiment.expect("no diagnostics means the experiment is valid"),
     };
     check_reachability(&spec, &raw)?;
@@ -891,6 +893,18 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
             throughput_per,
         },
     })
+}
+
+/// Whether a formula draws at random.
+fn draws(e: &Expr) -> bool {
+    match e {
+        Expr::Draw { .. } => true,
+        Expr::Neg(x) | Expr::Not(x) => draws(x),
+        Expr::Binary(_, a, b) => draws(a) || draws(b),
+        Expr::Value(_) | Expr::Seconds(_) | Expr::Attribute(_) | Expr::Now | Expr::IsType(_) => {
+            false
+        }
+    }
 }
 
 /// Resources parts carry (`takes`): few enough, always available, given
@@ -1396,6 +1410,277 @@ impl Builder {
             position: Position::from_location(&at.referenced),
             message,
         });
+    }
+
+    /// The model's own measures (`measures:`).
+    fn measures(
+        &mut self,
+        raw: &RawModel,
+        objects: &HashMap<&str, Object>,
+        types: &Types,
+        names: &Names,
+    ) -> Vec<Measure> {
+        let mut out = Vec::new();
+        let mut timed = 0;
+        for (name, m) in &raw.measures.0 {
+            self.check_name(name);
+            if let Some(existing) = objects.get(name.value.as_str()) {
+                self.error(
+                    name,
+                    format!(
+                        "`{}` is already used by a {}; a measure needs a name of its own, since results name objects and measures the same way",
+                        name.value,
+                        existing.kind.describe()
+                    ),
+                );
+            }
+            let kind = match (&m.from, &m.to, &m.count, &m.level) {
+                (Some(from), Some(to), None, None) => {
+                    let from = self.measure_place(raw, objects, name, from, "from");
+                    let to = self.measure_place(raw, objects, name, to, "to");
+                    let slot = timed;
+                    timed += 1;
+                    if slot == MAX_TIMED {
+                        self.error(
+                            name,
+                            format!(
+                                "a model can have at most {MAX_TIMED} measures of the time between two points"
+                            ),
+                        );
+                    }
+                    match (from, to, self.part_filter(name, m, types, names)) {
+                        (Some(from), Some(to), Some(filter)) => Some(MeasureKind::Between {
+                            from,
+                            to,
+                            slot,
+                            filter,
+                        }),
+                        _ => None,
+                    }
+                }
+                (None, None, Some(at), None) => {
+                    let at = self.measure_place(raw, objects, name, at, "count");
+                    match (at, self.part_filter(name, m, types, names)) {
+                        (Some(at), Some(filter)) => Some(MeasureKind::Count { at, filter }),
+                        _ => None,
+                    }
+                }
+                (None, None, None, Some(level)) => {
+                    let mut places = Vec::new();
+                    let mut ok = true;
+                    for object in &level.value.0 {
+                        let at = Spanned {
+                            value: object.clone(),
+                            referenced: level.referenced,
+                            defined: level.defined,
+                        };
+                        match self.measure_place(raw, objects, name, &at, "level") {
+                            Some(p) if places.contains(&p) => {
+                                self.error(
+                                    level,
+                                    format!("measure `{}`: `{object}` is listed twice", name.value),
+                                );
+                                ok = false;
+                            }
+                            Some(p) => places.push(p),
+                            None => ok = false,
+                        }
+                    }
+                    if level.value.0.is_empty() {
+                        self.error(
+                            level,
+                            format!(
+                                "measure `{}`: `level` lists at least one server, queue, conveyor or transport",
+                                name.value
+                            ),
+                        );
+                        ok = false;
+                    }
+                    for (key, given) in [("of", m.of.is_some()), ("when", m.when.is_some())] {
+                        if given {
+                            self.error(
+                                name,
+                                format!(
+                                    "measure `{}`: a level counts every part, so it takes no `{key}`",
+                                    name.value
+                                ),
+                            );
+                            ok = false;
+                        }
+                    }
+                    ok.then_some(MeasureKind::Level { places })
+                }
+                (Some(from), None, None, None) => {
+                    self.error(
+                        from,
+                        format!(
+                            "measure `{}` has `from` but no `to`: it measures the time from entering `from` until leaving `to`",
+                            name.value
+                        ),
+                    );
+                    None
+                }
+                (None, Some(to), None, None) => {
+                    self.error(
+                        to,
+                        format!(
+                            "measure `{}` has `to` but no `from`: it measures the time from entering `from` until leaving `to`",
+                            name.value
+                        ),
+                    );
+                    None
+                }
+                (None, None, None, None) => {
+                    self.error(
+                        name,
+                        format!(
+                            "measure `{}` needs `from` and `to` (the time between two points), `count` (parts through an object) or `level` (parts in some objects together)",
+                            name.value
+                        ),
+                    );
+                    None
+                }
+                _ => {
+                    self.error(
+                        name,
+                        format!(
+                            "measure `{}` mixes kinds: it has either `from` and `to`, or `count`, or `level`; make one measure of each",
+                            name.value
+                        ),
+                    );
+                    None
+                }
+            };
+            if let Some(kind) = kind {
+                out.push(Measure {
+                    name: name.value.clone(),
+                    kind,
+                });
+            }
+        }
+        out
+    }
+
+    /// The object a measure's `what` (`from`, `to`, `count` or `level`) names.
+    fn measure_place(
+        &mut self,
+        raw: &RawModel,
+        objects: &HashMap<&str, Object>,
+        name: &Spanned<String>,
+        at: &Spanned<String>,
+        what: &str,
+    ) -> Option<Place> {
+        // Connections are indexed in `Spec::conveyors` as conveyors, then queues, then transports.
+        let found = objects.get(at.value.as_str());
+        let place = found.and_then(|o| match o.kind {
+            Kind::Source => Some(Place::Source(o.index)),
+            Kind::Server => Some(Place::Server(o.index)),
+            Kind::Conveyor => Some(Place::Conveyor(o.index)),
+            Kind::Queue => Some(Place::Conveyor(raw.conveyors.0.len() + o.index)),
+            Kind::Transport => Some(Place::Conveyor(
+                raw.conveyors.0.len() + raw.queues.0.len() + o.index,
+            )),
+            Kind::Sink => Some(Place::Sink(o.index)),
+            Kind::Fleet | Kind::Resource => None,
+        });
+        let problem = match (place, what) {
+            (Some(Place::Sink(_)), "from") => Some(format!(
+                "measure `{}`: `from` can't be sink `{}`: parts end there",
+                name.value, at.value
+            )),
+            (Some(Place::Source(_) | Place::Sink(_)), "level") => Some(format!(
+                "measure `{}`: `level` lists servers, queues, conveyors and transports, and `{}` is a {}",
+                name.value,
+                at.value,
+                found.expect("found").kind.describe()
+            )),
+            (Some(_), _) => None,
+            (None, _) => Some(match found {
+                Some(o) => format!(
+                    "measure `{}`: `{what}` names a source, server, conveyor, queue, transport or sink, and `{}` is a {}",
+                    name.value,
+                    at.value,
+                    o.kind.describe()
+                ),
+                None => format!(
+                    "measure `{}`: `{what}` names an object, and there's no `{}`",
+                    name.value, at.value
+                ),
+            }),
+        };
+        match problem {
+            Some(message) => {
+                self.error(at, message);
+                None
+            }
+            None => place,
+        }
+    }
+
+    /// Which parts a measure counts: `of` (part types) and `when` (a condition).
+    fn part_filter(
+        &mut self,
+        name: &Spanned<String>,
+        m: &raw::RawMeasure,
+        types: &Types,
+        names: &Names,
+    ) -> Option<PartFilter> {
+        let mut filter = PartFilter::default();
+        let mut ok = true;
+        if let Some(of) = &m.of {
+            if of.value.0.is_empty() {
+                self.error(
+                    of,
+                    format!(
+                        "measure `{}`: `of` lists at least one part type",
+                        name.value
+                    ),
+                );
+                ok = false;
+            }
+            for t in &of.value.0 {
+                match self.part_type(of, t, types, &format!("measure `{}` is of", name.value)) {
+                    Some(e) if !filter.types.contains(&e) => filter.types.push(e),
+                    Some(_) => {}
+                    None => ok = false,
+                }
+            }
+        }
+        if let Some(when) = &m.when {
+            let text = match &when.value {
+                Scalar::Number(n) => n.to_string(),
+                Scalar::Text(t) => t.clone(),
+            };
+            match formula::parse(&text, names) {
+                Ok((expr, FormulaKind::Truth)) if draws(&expr) => {
+                    self.error(
+                        when,
+                        format!(
+                            "measure `{}`: `when` can't draw at random, since measuring never changes what happens",
+                            name.value
+                        ),
+                    );
+                    ok = false;
+                }
+                Ok((expr, FormulaKind::Truth)) => filter.when = Some(expr),
+                Ok((_, kind)) => {
+                    self.error(
+                        when,
+                        format!(
+                            "`when` is a condition, like `rework >= 1`, but `{}` is {}",
+                            text.trim(),
+                            kind.describe()
+                        ),
+                    );
+                    ok = false;
+                }
+                Err(message) => {
+                    self.error(when, message);
+                    ok = false;
+                }
+            }
+        }
+        ok.then_some(filter)
     }
 
     /// Names end up in event logs, CSV columns and command lines, so keep them simple.

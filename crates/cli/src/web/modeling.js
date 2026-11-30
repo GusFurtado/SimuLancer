@@ -444,7 +444,7 @@ function say(text) {
     .replace(/\bpart\b/g, one).replace(/\bPart\b/g, up(one));
 }
 
-const allNames = tree => ["sources", "servers", "sinks", "conveyors", "queues", "transports", "vehicles", "resources"].flatMap(s => Object.keys(tree[s] || {}));
+const allNames = tree => ["sources", "servers", "sinks", "conveyors", "queues", "transports", "vehicles", "resources", "measures"].flatMap(s => Object.keys(tree[s] || {}));
 /** Conveyors, queues and transports: the kinds of connection. */
 const CONNECTIONS = ["conveyors", "queues", "transports"];
 const isConnection = section => CONNECTIONS.includes(section);
@@ -631,6 +631,7 @@ function rename(section, oldName, newName) {
       }
       state.layout.paths[newName] = state.layout.paths[oldName];
       delete state.layout.paths[oldName];
+      renameInMeasures(tree, oldName, newName);
       renameInDraft(`${section}.${oldName}`, `${section}.${newName}`, oldName, newName);
     } else {
       for (const s of CONNECTIONS) {
@@ -649,6 +650,7 @@ function rename(section, oldName, newName) {
         state.layout.drawn[newName] = state.layout.drawn[oldName];
         delete state.layout.drawn[oldName];
       }
+      renameInMeasures(tree, oldName, newName);
       renameInDraft(`${section}.${oldName}`, `${section}.${newName}`, oldName, newName);
     }
     state.layoutChanged = true;
@@ -707,6 +709,7 @@ const DEFINITIONS = [
   ["vehicles", () => "Vehicles", tree => Object.keys(tree.vehicles || {}), vehiclesPanel],
   ["lines", () => "Paced lines", tree => Object.keys(tree.lines || {}), linesPanel],
   ["schedules", () => "Schedules", tree => Object.keys(tree.schedules || {}), schedulesPanel],
+  ["measures", () => "Measures", tree => measuresOf(tree), measuresPanel],
   ["experiment", () => "Experiment", tree => [experimentSummary(tree)], experimentPanel],
 ];
 
@@ -2058,6 +2061,9 @@ function renamePartType(oldName, newName) {
     for (const [q, queue] of Object.entries(tree.queues || {})) {
       if (queue.order?.by_type?.includes(oldName)) setChange(`queues.${q}.order`, { by_type: queue.order.by_type.map(t => t === oldName ? newName : t) });
     }
+    for (const [m, measure] of Object.entries(tree.measures || {})) {
+      if (measure.of !== undefined && [].concat(measure.of).includes(oldName)) setChange(`measures.${m}.of`, [].concat(measure.of).map(t => t === oldName ? newName : t));
+    }
     // Formulas name types in `type == <type>`.
     const escaped = oldName.replace(/[-]/g, "\\-");
     rewriteFormulas(tree, text => text.replace(new RegExp(`(type\\s*[!=]=\\s*)${escaped}(?![\\w-])`, "g"), `$1${newName}`));
@@ -2087,8 +2093,13 @@ function freeAttributeName(names) {
   for (let i = names.length + 1; ; i++) if (!names.includes(`attribute_${i}`)) return `attribute_${i}`;
 }
 
-/** Applies `rewrite` to every formula in sources' and servers' `sets`. */
+/** Applies `rewrite` to every formula in sources' and servers' `sets`, and in measures' `when`. */
 function rewriteFormulas(tree, rewrite, renameKey = k => k) {
+  for (const [m, measure] of Object.entries(tree.measures || {})) {
+    if (typeof measure.when !== "string") continue;
+    const next = rewrite(measure.when);
+    if (next !== measure.when) setChange(`measures.${m}.when`, next);
+  }
   for (const section of ["sources", "servers"]) {
     for (const [name, node] of Object.entries(tree[section] || {})) {
       if (!node.sets) continue;
@@ -2136,6 +2147,139 @@ function deleteAttribute(name) {
     }
     setChange(attributesOf(tree).length > 1 ? `attributes.${name}` : "attributes", null);
   });
+}
+
+// --- the model's own measures ------------------------------------------------------------------
+
+const measuresOf = tree => Object.keys(tree.measures || {});
+/** A measure's kind, from the keys it has. */
+const measureKind = m => m?.level !== undefined ? "level" : m?.count !== undefined ? "count" : "time";
+const MEASURE_KINDS = [
+  ["time", "Time between two points"],
+  ["count", "Parts through an object"],
+  ["level", "Parts in some objects together"],
+];
+
+/** Results of the model's own, besides the built-in ones (`measures:`). */
+function measuresPanel(tree) {
+  const names = measuresOf(tree);
+  return el("div", { class: "group", id: "measures" },
+    el("div", { class: "group-title" }, "Measures"),
+    el("p", { class: "hint", style: "margin: 0 0 8px" }, say("Results of your own, besides the built-in ones: how long parts take between two points, how many go through an object, or how many are in some objects together. They show in the report and can be key results.")),
+    ...names.map(m => measureEditor(tree, m)),
+    el("button", { id: "add-measure", onclick: () => addMeasure(tree) }, "+ Measure"));
+}
+
+function measureEditor(tree, m) {
+  const p = `measures.${m}`;
+  const value = tree.measures[m] || {};
+  const kind = measureKind(value);
+  const graph = graphOf(tree);
+  const connections = CONNECTIONS.flatMap(s => Object.keys(tree[s] || {}));
+  const objects = [...graph.sources, ...graph.servers, ...connections, ...graph.sinks];
+  const kindChoice = el("div", { class: "field" },
+    el("label", { for: `f-measure-kind-${m}` }, "What it measures"),
+    el("select", { id: `f-measure-kind-${m}`, "data-measure-kind": m, onchange: e => setChange(p, newMeasure(tree, e.target.value, value)) },
+      ...MEASURE_KINDS.map(([k, label]) => el("option", { value: k, selected: k === kind || null }, say(label)))));
+  const fields = kind === "time"
+    ? [objectChoice(`${p}.from`, say("From when a part enters"), objects.filter(o => !graph.sinks.includes(o))),
+      objectChoice(`${p}.to`, say("Until it leaves (or reaches a sink)"), objects)]
+    : kind === "count"
+      ? [objectChoice(`${p}.count`, say("Parts leaving (or reaching a sink)"), objects)]
+      : [levelChoice(tree, `${p}.level`, [...graph.servers, ...connections])];
+  return el("div", { class: "resource", "data-measure": m },
+    el("div", { class: "row", style: "align-items: center" },
+      el("input", { value: m, "aria-label": `measure ${m}`, onchange: e => renameMeasure(m, e.target.value.trim()) }),
+      el("button", { style: "flex: 0", onclick: () => setChange(measuresOf(tree).length > 1 ? p : "measures", null), title: `Remove ${m}` }, "Remove")),
+    kindChoice,
+    ...fields,
+    kind === "level" ? null : partTypesChoice(tree, `${p}.of`),
+    kind === "level" ? null : field(say("Only parts for which this holds"), `${p}.when`, "text", [], say("every part")));
+}
+
+/** A new measure of `kind`, keeping the part types and condition of the one it replaces. */
+function newMeasure(tree, kind, old = {}) {
+  const graph = graphOf(tree);
+  const keep = kind === "level" ? {} : Object.fromEntries(["of", "when"].filter(k => old[k] !== undefined).map(k => [k, old[k]]));
+  if (kind === "count") return { count: old.to || old.count || graph.sinks[0] || graph.servers[0], ...keep };
+  if (kind === "level") return { level: graph.servers.slice(0, 1) };
+  return { from: old.from || graph.sources[0], to: old.to || old.count || graph.sinks[0], ...keep };
+}
+
+function addMeasure(tree) {
+  const taken = allNames(tree);
+  let name = "lead_time";
+  for (let i = 2; taken.includes(name); i++) name = `lead_time_${i}`;
+  setChange(`measures.${name}`, newMeasure(tree, "time"));
+}
+
+/** One object, by name. */
+function objectChoice(path, label, objects) {
+  const value = getAt(currentTree(), path);
+  const error = errorFor(path);
+  const id = `f-${path.replace(/\W/g, "-")}`;
+  const options = value && !objects.includes(value) ? [value, ...objects] : objects;
+  return el("div", { class: `field${isChanged(path) ? " changed" : ""}${error ? " error" : ""}` },
+    el("label", { for: id }, label,
+      isChanged(path) ? el("button", { class: "reset", onclick: () => resetChange(path), title: "Back to the base model's value" }, "reset") : null),
+    el("select", { id, onchange: e => setChange(path, e.target.value) },
+      ...options.map(o => el("option", { value: o, selected: o === value || null }, o))),
+    error ? el("div", { class: "message" }, error.message) : null);
+}
+
+/** Ticked names, written as a list. */
+function checkList(path, label, names, ticked, hint, write) {
+  const error = errorFor(path);
+  return el("div", { class: `field${isChanged(path) ? " changed" : ""}${error ? " error" : ""}` },
+    el("label", {}, label,
+      isChanged(path) ? el("button", { class: "reset", onclick: () => resetChange(path), title: "Back to the base model's value" }, "reset") : null),
+    ...names.map(n => el("label", { class: "check" },
+      el("input", {
+        type: "checkbox", "data-check": n, checked: ticked.includes(n) ? true : null,
+        onchange: e => write(e.target.checked ? names.filter(x => x === n || ticked.includes(x)) : ticked.filter(x => x !== n)),
+      }), n)),
+    hint ? el("p", { class: "hint", style: "margin: 4px 0 0" }, hint) : null,
+    error ? el("div", { class: "message" }, error.message) : null);
+}
+
+/** The servers and connections a level counts parts in. */
+function levelChoice(tree, path, objects) {
+  const value = getAt(tree, path);
+  const ticked = value === undefined ? [] : [].concat(value);
+  return checkList(path, say("Parts in"), objects, ticked, null, next => setChange(path, next));
+}
+
+/** Which part types a measure counts; none ticked means all. */
+function partTypesChoice(tree, path) {
+  const types = typesOf(tree);
+  const value = getAt(tree, path);
+  const ticked = value === undefined ? [] : [].concat(value);
+  if (types.length < 2 && !ticked.length) return null;
+  return checkList(path, say("Only these part types"), types, ticked, "None ticked: every type.",
+    next => setChange(path, next.length ? next : null));
+}
+
+function renameMeasure(oldName, newName) {
+  const tree = currentTree();
+  if (newName === oldName) return;
+  if (!isName(newName) || allNames(tree).includes(newName)) {
+    state.message = { kind: "error", text: `“${newName}” can't be used: names start with a letter, use letters, digits, _ and -, and must differ from the objects' and other measures' names.` };
+    return renderEditor();
+  }
+  batch(() => {
+    setChange("measures", Object.fromEntries(Object.entries(tree.measures).map(([k, v]) => [k === oldName ? newName : k, v])));
+    renameInDraft(`measures.${oldName}`, `measures.${newName}`, oldName, newName);
+  });
+}
+
+/** Measures that name an object follow it when it's renamed. */
+function renameInMeasures(tree, oldName, newName) {
+  for (const [m, value] of Object.entries(tree.measures || {})) {
+    const next = { ...value };
+    for (const key of ["from", "to", "count"]) if (next[key] === oldName) next[key] = newName;
+    if ([].concat(next.level ?? []).includes(oldName)) next.level = [].concat(next.level).map(x => x === oldName ? newName : x);
+    if (!equal(next, value)) setChange(`measures.${m}`, next);
+  }
 }
 
 /** The attributes a source or server sets, each with a formula. */

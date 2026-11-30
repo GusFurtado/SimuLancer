@@ -78,7 +78,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 
 - **3D.** Arena animates in 3D; SimuLancer in 2D.
 - **Logic modules** (Hold, Signal, Search, Match) and **global variables**. SimuLancer's logic is attributes, formulas and routing rules; models that coordinate entities through signals don't fit yet. Whether to add an escape hatch for such logic is open ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
-- **Custom statistics** (Record, Statistic): only the built-in measures are reported.
+- **Most custom statistics** (Record, Statistic): a model can [measure](../models.md#measures-measures) the time between two points, parts through an object and parts in some objects together, by part type or condition, but not any expression it records.
 - **Value-added and non-value-added time**, and cost reports.
 - **Reading and writing files** during a run.
 - **An optimizer** that searches over several decisions at once.
@@ -116,7 +116,7 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 | **Batch** (temporary) + **Separate** (split) | `batch` | Processed together, then leave one by one |
 | **Separate** (duplicate) | `splits_into` | One part becomes N parts of another type |
 | **Assign** | `sets` on a source or server | Attributes only |
-| **Record** | Built-in results | Every object reports its measures; there's no custom tally or counter yet |
+| **Record** | Built-in results, and the model's [measures](../models.md#measures-measures) | `{ from, to }` for the time between two points (Record's time interval), `{ count }` for a counter |
 | **Dispose** | Sink | Throughput and time in system per sink, and per part type |
 
 ### Data modules

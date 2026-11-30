@@ -6,6 +6,7 @@
 
 mod events;
 mod experiment;
+mod measuring;
 pub mod results;
 pub mod rng;
 mod sim;

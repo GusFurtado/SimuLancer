@@ -101,16 +101,18 @@ Each formula has a kind: a time, a plain number or a condition. Kinds are checke
 | `servers`, `conveyors`, `queues`, `transports`, `vehicles`, `lines`, `sinks`, `resources`, `schedules` | no | maps of name → object |
 | `experiment` | yes | `replications` (≥ 1), `run_length` (> 0), `seed`; optional `warmup`, `precision` |
 | `outputs` | no | `event_log`, `summary`, `throughput_per` |
+| `measures` | no | the model's own measures: `name: { from, to }`, `{ count }` or `{ level }`, optional `of` and `when` (not with `level`); at most 8 with `from` and `to` |
 | `expect` | no | expected results: `object`, `measure`, `at_least` and/or `at_most`, optional `check` |
 | `observed` | no | what the real system did: `object`, `measure`, `value` or `values`, optional `source`, `close_within` |
 
 Each object's keys are in [Model files](models.md). Beyond the keys, a model is valid only if:
 
-- **Names** are unique across sources, servers, conveyors, queues, transports, vehicles, sinks and resources; part types, attributes, schedules and lines each have their own.
+- **Names** are unique across sources, servers, conveyors, queues, transports, vehicles, sinks, resources and measures; part types, attributes, schedules and lines each have their own.
 - **Connections** (conveyors, queues, transports) go from a source or server to a server or sink. An object with several outgoing connections has an `output` rule; a server with several incoming ones has an `input` rule. Rules name existing connections.
 - **Every part can reach a sink**, and every server can be reached from a source.
 - **Part types fit:** every part type that can reach a server has a process time and a route; an assembly's kit and the types that reach it match.
 - **Carried resources** (`takes`) are given back (`gives_back`) on every way to a sink.
+- **Measures name what they can measure:** `from` isn't a sink, `level` lists only servers and connections, and `when` is a condition that draws nothing.
 - **Values are in range:** probabilities add up to 1, percentages are between 0 and 100, times aren't negative.
 
 The loader reports every problem it finds, not only the first, each with its line.

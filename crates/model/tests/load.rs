@@ -1109,3 +1109,123 @@ fn carried_resources_must_be_given_back_before_parts_leave() {
             .any(|m| m.contains("can't have a schedule"))
     );
 }
+
+/// MINIMAL with an attribute and these measures.
+fn with_measures(measures: &str) -> String {
+    format!("{MINIMAL}attributes:\n  rework: {{ default: 0 }}\nmeasures:\n{measures}\n")
+}
+
+#[test]
+fn measures_load() {
+    use simulancer_engine::spec::{MeasureKind, Place};
+    let model = load_str(&with_measures(
+        "  lead: { from: arrivals, to: done, of: part, when: \"rework >= 1\" }\n  made: { count: machine }\n  wip: { level: [c_in, machine] }",
+    ))
+    .unwrap();
+    let m = &model.spec.measures;
+    assert_eq!(m.len(), 3);
+    match &m[0].kind {
+        MeasureKind::Between {
+            from, to, filter, ..
+        } => {
+            assert_eq!((*from, *to), (Place::Source(0), Place::Sink(0)));
+            assert_eq!(filter.types, [0]);
+            assert!(filter.when.is_some());
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        m[1].kind,
+        MeasureKind::Count {
+            at: Place::Server(0),
+            filter: Default::default()
+        }
+    );
+    assert_eq!(
+        m[2].kind,
+        MeasureKind::Level {
+            places: vec![Place::Conveyor(0), Place::Server(0)]
+        }
+    );
+}
+
+#[test]
+fn measure_errors_point_at_the_line() {
+    let cases = [
+        (
+            "  machine: { count: done }",
+            "machine: { count",
+            "`machine` is already used by a server",
+        ),
+        (
+            "  lead: { from: done, to: machine }",
+            "lead: { from",
+            "`from` can't be sink `done`",
+        ),
+        (
+            "  lead: { from: arrivals }",
+            "lead: { from",
+            "has `from` but no `to`",
+        ),
+        (
+            "  lead: { from: arrivals, to: nowhere }",
+            "lead: { from",
+            "there's no `nowhere`",
+        ),
+        (
+            "  lead: { count: done, level: [c_in] }",
+            "lead: { count",
+            "mixes kinds",
+        ),
+        (
+            "  lead: { of: part }",
+            "lead: { of",
+            "needs `from` and `to`",
+        ),
+        (
+            "  wip: { level: [arrivals] }",
+            "wip: { level",
+            "`arrivals` is a source",
+        ),
+        (
+            "  wip: { level: [c_in], of: part }",
+            "wip: { level",
+            "a level counts every part",
+        ),
+        (
+            "  made: { count: done, of: widget }",
+            "made: { count",
+            "`widget`, which isn't listed under `entities`",
+        ),
+        (
+            "  made: { count: done, when: \"rework + 1\" }",
+            "made: { count",
+            "`when` is a condition",
+        ),
+        (
+            "  made: { count: done, when: \"uniform(0, 1) < 0.5\" }",
+            "made: { count",
+            "can't draw at random",
+        ),
+        (
+            "  made: { count: done, where: \"rework >= 1\" }",
+            "made: { count",
+            "unknown field `where`",
+        ),
+    ];
+    for (measures, line, expected) in cases {
+        assert_one_error(&with_measures(measures), line, expected);
+    }
+}
+
+#[test]
+fn at_most_eight_times_between_two_points() {
+    let many: Vec<String> = (1..=9)
+        .map(|i| format!("  t{i}: {{ from: arrivals, to: done }}"))
+        .collect();
+    assert_one_error(
+        &with_measures(&many.join("\n")),
+        "t9:",
+        "at most 8 measures of the time between two points",
+    );
+}

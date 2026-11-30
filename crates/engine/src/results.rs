@@ -14,6 +14,8 @@ pub struct ReplicationResult {
     pub resources: Vec<ResourceResult>,
     pub vehicles: Vec<FleetResult>,
     pub lines: Vec<LineResult>,
+    /// The model's own measures, indexed like [`crate::Spec::measures`].
+    pub measures: Vec<MeasureResult>,
     /// Counts over the whole run, warm-up included, for conservation checks.
     pub totals: Totals,
 }
@@ -135,6 +137,17 @@ pub struct SinkResult {
 pub struct TypeResult {
     pub exited: u64,
     pub time_in_system: Tally,
+}
+
+/// One of the model's own measures; which field applies depends on its kind.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MeasureResult {
+    /// Time between two points: seconds, for the parts that got there.
+    pub time: Tally,
+    /// Parts counted (a count measure), or measured (time between).
+    pub count: u64,
+    /// A level: the time-weighted mean of the parts in its objects.
+    pub mean_parts: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]

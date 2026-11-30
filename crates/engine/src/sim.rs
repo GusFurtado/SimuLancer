@@ -81,6 +81,7 @@ use std::collections::VecDeque;
 
 use crate::SimTime;
 use crate::events::{Event, EventList};
+use crate::measuring::{NO_STARTS, Starts, Tracker};
 use crate::results::{
     ConveyorResult, FleetResult, Histogram, LineResult, ReplicationResult, ResourceResult,
     ServerResult, SinkResult, SourceResult, Tally, TimeAverage, Totals, TypeResult,
@@ -88,7 +89,7 @@ use crate::results::{
 use crate::rng::Rng;
 use crate::spec::{
     Arrivals, Conveyor, Distribution, FailureClock, InputRule, MAX_ATTRIBUTES, MAX_CARRIED, Node,
-    OnFailure, OrderQuantity, QueueOrder, Restock, Routing, ServerKind, Spec, WhenBlocked,
+    OnFailure, OrderQuantity, Place, QueueOrder, Restock, Routing, ServerKind, Spec, WhenBlocked,
 };
 use crate::trace::{Observer, PartId, TraceEvent};
 
@@ -106,6 +107,8 @@ struct Part {
     /// Resource units it carries (`takes`), by carried resource (see
     /// `Sim::carried`).
     carrying: [u32; MAX_CARRIED],
+    /// When its clock started for each time-between measure.
+    starts: Starts,
 }
 
 /// The conveyor a waiting part will leave on; `None` means any output with
@@ -208,6 +211,9 @@ struct ServerState {
     /// The batch or kit being collected.
     staging: Vec<Part>,
     waiting: TimeAverage,
+    /// Parts it holds: in its slots, collected for a batch or kit, or the
+    /// rest of a split (for the model's level measures).
+    parts: TimeAverage,
     failures: Vec<FailureState>,
     /// The failure the server is currently down for.
     down_for: Option<usize>,
@@ -329,6 +335,15 @@ impl ConveyorState {
 }
 
 /// The earliest time at which something moving at `speed` has covered `meters`.
+/// Where a conveyor starts or ends, as a measure names it.
+fn place(node: Node) -> Place {
+    match node {
+        Node::Source(i) => Place::Source(i),
+        Node::Server(i) => Place::Server(i),
+        Node::Sink(i) => Place::Sink(i),
+    }
+}
+
 fn after(now: SimTime, meters: f64, speed: f64) -> SimTime {
     let micros = (meters.max(0.0) / speed * 1e6).ceil();
     now + SimTime::from_micros(micros as i64)
@@ -476,6 +491,8 @@ struct Sim<'a, O: Observer> {
     /// Per sink, per part type: parts that exited and their times in system.
     sink_by_type: Vec<Vec<(u64, Tally)>>,
     totals: Totals,
+    /// The model's own measures.
+    measuring: Tracker<'a>,
     /// Servers and conveyors whose sampled state may have changed since the
     /// last sample: only those are sampled after an event, so an event costs
     /// the same in a model of 10 objects or 10,000.
@@ -563,6 +580,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                     waiting_for_resources: false,
                     staging: Vec::new(),
                     waiting: TimeAverage::default(),
+                    parts: TimeAverage::default(),
                     failures,
                     down_for: None,
                     off_shift: false,
@@ -699,6 +717,7 @@ impl<'a, O: Observer> Sim<'a, O> {
             sink_times: vec![Tally::default(); spec.sinks.len()],
             sink_by_type: vec![vec![(0, Tally::default()); spec.entities.len()]; spec.sinks.len()],
             totals: Totals::default(),
+            measuring: Tracker::new(spec, stream("measures".to_string())),
             dirty: Dirty {
                 all: true,
                 server_marked: vec![false; spec.servers.len()],
@@ -917,15 +936,17 @@ impl<'a, O: Observer> Sim<'a, O> {
                 continue;
             };
             for _ in 0..n {
-                let part = Part {
+                let mut part = Part {
                     id: self.next_part,
                     created: self.now,
                     entity,
                     attributes: self.default_attributes,
                     carrying: [0; MAX_CARRIED],
+                    starts: NO_STARTS,
                 };
                 self.next_part += 1;
                 self.totals.created += 1;
+                self.passed(&mut part, None, Some(Place::Conveyor(conveyor)));
                 self.observer.record(
                     self.now,
                     TraceEvent::Stocked {
@@ -1021,6 +1042,7 @@ impl<'a, O: Observer> Sim<'a, O> {
             entity,
             attributes: self.default_attributes,
             carrying: [0; MAX_CARRIED],
+            starts: NO_STARTS,
         };
         self.next_part += 1;
         self.sources[source].created += 1;
@@ -1034,8 +1056,29 @@ impl<'a, O: Observer> Sim<'a, O> {
                 entity,
             },
         );
+        self.passed(&mut part, None, Some(Place::Source(source)));
         self.set_attributes(&mut part, Node::Source(source));
         part
+    }
+
+    /// A part moves out of `left` and into `entered`: the model's measures
+    /// may start or stop its clocks, or count it.
+    fn passed(&mut self, part: &mut Part, left: Option<Place>, entered: Option<Place>) {
+        if !self.measuring.active {
+            return;
+        }
+        if let Some(place) = left {
+            self.measuring.left(
+                place,
+                self.now,
+                part.entity,
+                &part.attributes,
+                &mut part.starts,
+            );
+        }
+        if let Some(place) = entered {
+            self.measuring.entered(place, self.now, &mut part.starts);
+        }
     }
 
     /// Applies the `sets` of a source or server to a part, in order: each
@@ -1369,13 +1412,18 @@ impl<'a, O: Observer> Sim<'a, O> {
 
     // --- Conveyors ---
 
-    fn try_enter(&mut self, conveyor: usize, part: Part) -> bool {
+    fn try_enter(&mut self, conveyor: usize, mut part: Part) -> bool {
         self.mark_conveyor(conveyor);
         let c = &self.spec.conveyors[conveyor];
-        let state = &mut self.conveyors[conveyor];
-        if !state.can_enter(c, self.now) {
+        if !self.conveyors[conveyor].can_enter(c, self.now) {
             return false;
         }
+        self.passed(
+            &mut part,
+            Some(place(c.from)),
+            Some(Place::Conveyor(conveyor)),
+        );
+        let state = &mut self.conveyors[conveyor];
         if let Some((fleet, _)) = c.transport_by() {
             // Waits where it is for a vehicle.
             state.pickup.push_back((part, self.now, false));
@@ -1508,7 +1556,7 @@ impl<'a, O: Observer> Sim<'a, O> {
         }
         // A non-accumulating belt moves again.
         state.stopped_at = None;
-        let head = state.belt.pop_front().expect("head exists");
+        let mut head = state.belt.pop_front().expect("head exists");
         state.departed_total += 1;
         let time = (now - head.entered).as_secs_f64();
         state.time.add(time);
@@ -1523,6 +1571,13 @@ impl<'a, O: Observer> Sim<'a, O> {
         // Restocking sources watching this queue check their stock.
         for i in 0..self.restockers[conveyor].len() {
             self.review(self.restockers[conveyor][i]);
+        }
+        // Out of the conveyor, into a server, or at a sink: its end.
+        let next = place(c.to);
+        self.passed(&mut head.part, Some(Place::Conveyor(conveyor)), None);
+        match next {
+            Place::Sink(_) => self.passed(&mut head.part, Some(next), None),
+            _ => self.passed(&mut head.part, None, Some(next)),
         }
         head.part
     }
@@ -1947,6 +2002,8 @@ impl<'a, O: Observer> Sim<'a, O> {
                             }
                             sum
                         }),
+                        // Its measures' clocks, like its attributes, are the keeper's.
+                        starts: keeper.starts,
                     };
                     self.next_part += 1;
                     self.totals.assembled += 1;
@@ -2277,6 +2334,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                             entity: *entity,
                             attributes: part.attributes,
                             carrying: [0; MAX_CARRIED],
+                            starts: part.starts,
                         };
                         self.next_part += 1;
                         self.observer.record(
@@ -2508,8 +2566,8 @@ impl<'a, O: Observer> Sim<'a, O> {
     }
 
     /// What a server's time averages should hold now: off, busy, blocked,
-    /// failed, waiting for resources, overtime.
-    fn server_sample(&self, server: usize) -> [u64; 6] {
+    /// failed, waiting for resources, overtime, parts.
+    fn server_sample(&self, server: usize) -> [u64; 7] {
         let s = &self.servers[server];
         let capacity = u64::from(self.spec.servers[server].capacity);
         let off = if s.off_shift { capacity } else { 0 };
@@ -2532,6 +2590,9 @@ impl<'a, O: Observer> Sim<'a, O> {
             failed,
             u64::from(s.waiting_for_resources),
             u64::from(s.closing),
+            (s.slots.iter().filter(|x| !matches!(x, Slot::Idle)).count()
+                + s.staging.len()
+                + s.split_rest.iter().map(VecDeque::len).sum::<usize>()) as u64,
         ]
     }
 
@@ -2544,7 +2605,7 @@ impl<'a, O: Observer> Sim<'a, O> {
 
     fn sample_server(&mut self, server: usize) {
         let now = self.now;
-        let [off, busy, blocked, failed, waiting, overtime] = self.server_sample(server);
+        let [off, busy, blocked, failed, waiting, overtime, parts] = self.server_sample(server);
         let s = &mut self.servers[server];
         s.off.set(now, off);
         s.busy.set(now, busy);
@@ -2552,6 +2613,7 @@ impl<'a, O: Observer> Sim<'a, O> {
         s.failed.set(now, failed);
         s.waiting.set(now, waiting);
         s.overtime.set(now, overtime);
+        s.parts.set(now, parts);
     }
 
     fn sample_conveyor(&mut self, conveyor: usize) {
@@ -2638,6 +2700,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                 s.failed.current(),
                 s.waiting.current(),
                 s.overtime.current(),
+                s.parts.current(),
             ];
             assert_eq!(
                 held,
@@ -2682,6 +2745,7 @@ impl<'a, O: Observer> Sim<'a, O> {
             s.waiting.reset(now);
             s.off.reset(now);
             s.overtime.reset(now);
+            s.parts.reset(now);
         }
         for l in &mut self.lines {
             l.moves = 0;
@@ -2723,6 +2787,7 @@ impl<'a, O: Observer> Sim<'a, O> {
         for types in &mut self.sink_by_type {
             types.iter_mut().for_each(|t| *t = (0, Tally::default()));
         }
+        self.measuring.reset();
     }
 
     fn result(&self) -> ReplicationResult {
@@ -2851,6 +2916,18 @@ impl<'a, O: Observer> Sim<'a, O> {
                     }
                 })
                 .collect(),
+            measures: self.measuring.results(
+                &self
+                    .servers
+                    .iter()
+                    .map(|s| s.parts.mean())
+                    .collect::<Vec<_>>(),
+                &self
+                    .conveyors
+                    .iter()
+                    .map(|c| c.parts.mean())
+                    .collect::<Vec<_>>(),
+            ),
             totals: Totals {
                 in_system: in_system as u64,
                 ..self.totals.clone()

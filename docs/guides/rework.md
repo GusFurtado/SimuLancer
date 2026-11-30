@@ -39,6 +39,9 @@ experiment:
   warmup: "1 d"
   run_length: "14 d"
   seed: 1
+measures:
+  reworked_lead_time: { from: arrivals, to: shipping, when: "tests >= 2" }   # shipped after a fix
+  sent_back: { count: back_to_machine }
 ```
 
 ## Choices
@@ -51,5 +54,5 @@ experiment:
 ## In the results
 
 - Each sink reports its own throughput and time in system, so *scrap* shows the scrap rate and how late scrap is found.
-- Reworked parts take longer: compare the time in system at shipping with and without rework (set the 0.1 to 0 in a scenario) to see what quality costs in lead time.
+- Reworked parts take longer: the [measure](../models.md#measures-measures) *reworked_lead_time* is the time in system of the parts shipped after a fix, and *sent_back* how many go back per hour. Compare the time in system at shipping with and without rework (set the 0.1 to 0 in a scenario) to see what quality costs in lead time.
 - The machine's *busy* includes rework, which is capacity taken from new parts.

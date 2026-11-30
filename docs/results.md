@@ -17,6 +17,7 @@ The same model with the same seed gives byte-identical files, whatever the numbe
 ## The report
 
 - **Headline tiles:** throughput and time in system at the sinks, and how often sources were stopped or lost parts. Each comes with its 95% confidence interval and the range across replications.
+- **The model's measures:** each of the model's own [measures](models.md#measures-measures), with what it measures and its confidence interval.
 - **Where each server's time goes:** busy, blocked (its output was full), failed and idle (nothing to work on), as shares of its capacity over the measured time (over its shifts, for a server with a schedule).
 - **How full the conveyors run:** mean parts against capacity, and how often each conveyor was full.
 - **Queues:** how many wait on average and at most, how long each waits (mean and 90th percentile), the share served within the target wait where the model sets one, and how often a limited queue is full.
@@ -67,6 +68,8 @@ Values are in standard units (seconds, fractions, parts, parts per hour), with t
   }
 }
 ```
+
+The model's own [measures](models.md#measures-measures) are in `measures` like the built-in ones, with `object_type` `measure` and the measure's name as `object`: `time` (seconds), `throughput` or `mean parts`. The same goes for `replications.csv` and `replications.parquet`.
 
 `expectations` (when the model has [expected results](models.md#expected-results-expect)) has one entry per expectation, with its limits in standard units, the mean and half-width, and `met`.
 
