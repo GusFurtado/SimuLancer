@@ -966,6 +966,33 @@ The warm-up was explicit and applied, but nothing helped choose it. Every run no
 - Reviewed by the user (2026-11-28): Simio has no cloud portal for people who only use results that the user knows of, so the page doesn't mention one; nothing checks the warm-up in Simio's experiments (confirmed); distributing models isn't tied to a higher edition as far as the user knows (only student models are restricted), so the page doesn't claim it.
 
 
+## Where a feature goes in the web UI (2026-11-29)
+
+The user's concern: the pages could fill up as features are added one by one, the way commercial tools' interfaces did. The layout taken from code editors has kept things in order so far because each region has one job. So every feature has to fit a region by what it is, and a new region is a decision of its own.
+
+- **The regions:**
+  - **Activity bar and left panel** (Modeling): lists of what the model has: *Components*, *Definitions*, *Recent runs*.
+  - **The tabs in the middle** (Modeling): the model itself: *Model* (the diagram), *Decisions*, *Documentation*.
+  - **The panel on the right** (Modeling): the properties of what's selected: an object, a connection or a definition.
+  - **The diagram's own buttons:** actions on what's drawn (Delete, Undo, Redo).
+  - **The report:** every result.
+  - **The Simulation page:** for people who decide: decisions and key results, nothing else.
+- **Placement by kind:** a property goes in the panel on the right; something the model names (a schedule, a part type, a measure) is a definition; a result goes in the report and can be made a key result; an action on the diagram goes with the diagram's buttons.
+- **The Simulation page doesn't grow:** a feature shows there only as a decision or a key result.
+- **Shown when used:** advanced fields are in a closed section, or appear only once the model uses them (as *Paced lines* in Definitions). A simple model looks the same after a feature is added.
+- **One control per concept:** periods of the day, formulas, durations and distributions are edited with the same control wherever they appear.
+- **YAML first is fine:** a feature can exist only in the model file until the UI needs it (`expect:` is edited in YAML only). Saving from the Modeling page must keep what it can't edit.
+- **A new region is decided on purpose:** a new icon in the activity bar, a new tab or a new page gets its own section here saying why no existing region fits. The activity bar stays at five icons at most.
+- **Every feature issue says where it goes** in the UI before it's implemented, and the pull request shows a screenshot of it.
+
+
+## Time before the first event (fixed 2026-11-30)
+
+- **The bug:** time averages were first sampled at the first event. In a run without a warm-up whose first event comes after time 0 (everything follows a schedule that starts at 08:00), the hours before it counted with the averages' starting values: on shift, nothing busy. A machine on 08:00-16:00 weekdays read 75.0% off shift instead of 76.2%, and its *busy* and *idle* were shares of a working time 8 hours too long. Found while building costs (#133) and capacity by time of day (#134).
+- **The fix:** the engine samples the state once at time 0, before the first event.
+- **Results change:** only the bank-branch template, which has no warm-up and opens at 09:45. Waits and throughputs don't move; the shares of working time do: tellers' busy 60.2% → 64.8%, advisors' 66.2% → 71.2%, and *off shift* about 1.5 points higher. The pinned copy is updated. Models with a warm-up, or with an event at time 0, give the same results.
+
+
 ## Capacity by time of day (2026-11-29, issue #134)
 
 - **`capacity: { "09:00-11:00": 3, "11:00-14:00": 5 }`** on a server or a resource, in place of a number: the periods are written and checked like `arrivals_per_hour` (the same code now reads both), the same every day, zero outside them. Values are whole numbers, zero or more, and at least one is above zero. The number stays the plain form; the most a profile ever reaches is what the rest of the program sees as the capacity (slots allocated, units drawn, `validate`, `layout.json`).
@@ -980,4 +1007,3 @@ The warm-up was explicit and applied, but nothing helped choose it. Every run no
 - **Animation:** not changed. Closed slots and off-duty units are drawn, idle; showing them closed would need a trace event per change and is left for later.
 - **Templates unchanged:** the bank branch could put its tellers on a profile, but that changes its pinned results and its "Tellers on duty" decision; left as it is. The shifts guide has a complete call-center model with agents by time of day instead (loaded by the docs test).
 - **Tested** (`crates/engine/tests/capacity_by_time.rs`): profile values and changes (past midnight, no change where two periods have the same value); a profile that never changes gives exactly the results of the plain number; a slot that closes finishes its part first; units off duty hand out nothing until more come on; utilization and off shift as shares of the capacity on duty (50% and 25% in a 2-then-4 day, servers and resources); waits match Erlang C period by period within 5% (c = 2 then 3, 12 h periods); after a `finish_work` shift the work in hand keeps the shift's capacity (identical to a fixed capacity); the errors. Also a scenario changing one period, a decision on one period, and the Modeling page's periods editor in the browser test. Every example's pinned results are unchanged.
-- **Found while testing, not changed:** time averages aren't sampled at time 0, so in a run without a warm-up whose first event comes later (a shift starting at 08:00), the hours before it count with every state at zero: a server off shift until then reads as on shift. It moves *off shift* slightly (63.1% instead of 64.3% for 08:00-20:00 weekdays over 28 days) in such runs, profile or not. Fixing it changes pinned results (the bank branch has no warm-up), so it's left for its own change.

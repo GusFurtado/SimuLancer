@@ -178,6 +178,16 @@ fn changes_can_start_a_section_and_remove_entries() {
     );
     let model = load(&s, TWO_CELLS).unwrap();
     assert_eq!(model.spec.resources[0].name, "operator");
+    // Nor attributes: the Modeling page's + Attribute adds the first one this way.
+    let s = scenario(
+        "first-attribute",
+        "two-cells.yaml",
+        "  attributes.attribute_1: { default: 0 }\n",
+    );
+    assert_eq!(
+        load(&s, TWO_CELLS).unwrap().spec.attributes[0].name,
+        "attribute_1"
+    );
     // Unknown top-level names are still typos.
     let s = scenario(
         "typo",
