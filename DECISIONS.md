@@ -964,3 +964,23 @@ The warm-up was explicit and applied, but nothing helped choose it. Every run no
 - Neither vendor publishes prices, and their pages block automated reads. The cost sections say so, give the prices that are known for comparable tools (ExtendSim's published list; third-party figures for SIMUL8, ProModel and AnyLogic, and Software Finder's range for Simio), each labeled with where it comes from, and use a stated range in a three-modelers, three-years worksheet the reader fills in with their own quote. The user chose this over inventing figures or leaving only blanks.
 - Search summaries gave figures for Arena (US$ 12,000 to 18,000 a year, and US$ 6,049 on Capterra) that no readable page confirmed; the 6,049 turned out to be SIMUL8's. They aren't used.
 - Reviewed by the user (2026-11-28): Simio has no cloud portal for people who only use results that the user knows of, so the page doesn't mention one; nothing checks the warm-up in Simio's experiments (confirmed); distributing models isn't tied to a higher edition as far as the user knows (only student models are restricted), so the page doesn't claim it.
+
+
+## Where a feature goes in the web UI (2026-11-29)
+
+The user's concern: the pages could fill up as features are added one by one, the way commercial tools' interfaces did. The layout taken from code editors has kept things in order so far because each region has one job. So every feature has to fit a region by what it is, and a new region is a decision of its own.
+
+- **The regions:**
+  - **Activity bar and left panel** (Modeling): lists of what the model has: *Components*, *Definitions*, *Recent runs*.
+  - **The tabs in the middle** (Modeling): the model itself: *Model* (the diagram), *Decisions*, *Documentation*.
+  - **The panel on the right** (Modeling): the properties of what's selected: an object, a connection or a definition.
+  - **The diagram's own buttons:** actions on what's drawn (Delete, Undo, Redo).
+  - **The report:** every result.
+  - **The Simulation page:** for people who decide: decisions and key results, nothing else.
+- **Placement by kind:** a property goes in the panel on the right; something the model names (a schedule, a part type, a measure) is a definition; a result goes in the report and can be made a key result; an action on the diagram goes with the diagram's buttons.
+- **The Simulation page doesn't grow:** a feature shows there only as a decision or a key result.
+- **Shown when used:** advanced fields are in a closed section, or appear only once the model uses them (as *Paced lines* in Definitions). A simple model looks the same after a feature is added.
+- **One control per concept:** periods of the day, formulas, durations and distributions are edited with the same control wherever they appear.
+- **YAML first is fine:** a feature can exist only in the model file until the UI needs it (`expect:` is edited in YAML only). Saving from the Modeling page must keep what it can't edit.
+- **A new region is decided on purpose:** a new icon in the activity bar, a new tab or a new page gets its own section here saying why no existing region fits. The activity bar stays at five icons at most.
+- **Every feature issue says where it goes** in the UI before it's implemented, and the pull request shows a screenshot of it.
