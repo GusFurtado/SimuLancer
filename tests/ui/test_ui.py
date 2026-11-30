@@ -696,6 +696,8 @@ define("attributes")
 b.wait("return document.getElementById('add-attribute') !== null", 10)
 b.js("document.getElementById('add-attribute').click()")
 b.wait("return document.querySelector('[data-attribute=attribute_1]') !== null")
+time.sleep(1)  # the check runs after a pause; the bank has no attributes yet
+check(b.js("return document.querySelector('#attributes .field.error') === null"), "first attribute added without errors")
 b.js("const i = document.querySelector('[data-attribute=attribute_1]'); i.value = 'due'; i.dispatchEvent(new Event('change'))")
 b.wait("return document.getElementById('f-attributes-due-default') !== null")
 set_value("f-attributes-due-default", "0 s")
