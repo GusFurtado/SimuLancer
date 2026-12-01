@@ -303,6 +303,7 @@ function render() {
       state.run ? el("button", { class: state.tab === "results" ? "current" : null, onclick: () => { state.tab = "results"; render(); } }, "Results") : null),
     el("div", { id: "content" }));
   if (results) {
+    renderProperties();
     runResults(document.getElementById("content"), state.run, state.view, v => { state.view = v; render(); });
   } else {
     renderEditor();
@@ -311,6 +312,8 @@ function render() {
 
 function renderEditor() {
   renderSide();
+  // Before the diagram: the panel may fall back to the experiment when the selection is gone.
+  renderProperties();
   const content = document.getElementById("content");
   if (!content || !["model", "decisions", "documentation"].includes(state.tab)) return;
   if (!state.baseTree) {
@@ -325,8 +328,7 @@ function renderEditor() {
     actionsBar(),
     state.offer ? offerForm() : null,
     statusBox(general),
-    el("div", { class: `editor${state.panelClosed ? " panel-closed" : ""}`, style: "margin-top: 14px" },
-      el("div", { class: "stack" },
+    el("div", { class: "stack", style: "margin-top: 14px" },
         el("div", { class: "card diagram" }, diagramToolbar(), diagram(tree),
           el("p", { class: "hint" }, state.connect
             ? (state.connect.from ? say(`Now click where parts go from ${state.connect.from}.`) : say("Click the object parts come from."))
@@ -334,8 +336,25 @@ function renderEditor() {
               ? "Double-click an object, conveyor or queue to edit it (the properties panel is hidden), and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left."
               : "Click an object, conveyor or queue to edit it, and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left.")),
         versionsCard()),
-      el("div", { class: "card panel", id: "properties" }, panel(tree))),
   ].filter(Boolean));
+}
+
+/** The properties panel, docked on the right like an editor's secondary side bar: shown on the
+ *  Model tab unless closed, with its title and a close button on top. */
+function renderProperties() {
+  const aside = document.getElementById("properties");
+  const toggle = document.getElementById("panel-toggle");
+  const model = state.tab === "model" && !!state.baseTree;
+  toggle.disabled = !model;
+  toggle.setAttribute("aria-expanded", String(model && !state.panelClosed));
+  aside.hidden = !model || state.panelClosed;
+  if (aside.hidden) return aside.replaceChildren();
+  aside.replaceChildren(
+    el("div", { class: "pane-head" },
+      el("h2", {}, "Properties"),
+      el("button", { id: "panel-close", class: "pane-action", onclick: () => setPanel(false), title: "Close the properties panel (double-click an object to bring it back)", "aria-label": "Close the properties panel" },
+        svg("svg", { class: "icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M6 6l12 12M18 6 6 18" })))),
+    el("div", { class: "panel" }, panel(currentTree())));
 }
 
 /** Save, publish, run: the same on the Model, Decisions and Documentation tabs. */
@@ -667,16 +686,18 @@ function diagramToolbar() {
     tool("Delete", deleteSelected, { id: "delete", disabled: state.selected?.section ? null : true, title: "Delete the selected object or conveyor" }),
     el("span", { style: "flex: 1" }),
     tool("↶ Undo", undo, { id: "undo", disabled: state.undo.length ? null : true, title: "Undo (Ctrl+Z)" }),
-    tool("↷ Redo", redo, { id: "redo", disabled: state.redo.length ? null : true, title: "Redo (Ctrl+Shift+Z)" }),
-    tool(state.panelClosed ? "Show properties" : "Hide properties", () => setPanel(state.panelClosed), {
-      id: "panel-toggle", "aria-controls": "properties", "aria-expanded": String(!state.panelClosed),
-      title: state.panelClosed ? "Show the properties panel (or double-click an object)" : "Hide the properties panel to give the diagram more room",
-    }));
+    tool("↷ Redo", redo, { id: "redo", disabled: state.redo.length ? null : true, title: "Redo (Ctrl+Shift+Z)" }));
 }
 
-/** Whether the properties panel on the right is closed, remembered in this browser. While
- *  closed, a click in the diagram only selects; a double click opens the panel. */
-state.panelClosed = (() => { try { return localStorage.getItem("modeling.panel") === "closed"; } catch { return false; } })();
+/** Whether the properties panel on the right is closed, remembered in this browser. At first,
+ *  open on a wide screen and closed on a phone, where it covers the diagram. While closed, a
+ *  click in the diagram only selects; a double click opens the panel. */
+state.panelClosed = (() => {
+  const first = matchMedia("(max-width: 760px)").matches;
+  try { const saved = localStorage.getItem("modeling.panel"); return saved === null ? first : saved === "closed"; } catch { return first; }
+})();
+
+document.getElementById("panel-toggle").addEventListener("click", () => setPanel(state.panelClosed));
 
 function setPanel(open, render = true) {
   state.panelClosed = !open;
