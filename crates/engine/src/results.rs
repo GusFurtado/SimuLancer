@@ -16,6 +16,8 @@ pub struct ReplicationResult {
     pub lines: Vec<LineResult>,
     /// The model's own measures, indexed like [`crate::Spec::measures`].
     pub measures: Vec<MeasureResult>,
+    /// The model's variables, indexed like [`crate::Spec::variables`].
+    pub variables: Vec<VariableResult>,
     /// Counts over the whole run, warm-up included, for conservation checks.
     pub totals: Totals,
 }
@@ -154,6 +156,16 @@ pub struct MeasureResult {
     pub count: u64,
     /// A level: the time-weighted mean of the parts in its objects.
     pub mean_parts: f64,
+}
+
+/// A variable over the measured period.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariableResult {
+    /// Time-weighted mean.
+    pub mean: f64,
+    pub max: f64,
+    /// At the end of the run.
+    pub last: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -332,6 +344,53 @@ impl TimeAverage {
 
     pub fn max(&self) -> u64 {
         self.max
+    }
+}
+
+/// Time-weighted average of a number that changes at event times (a
+/// variable): its value × seconds, summed.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FloatAverage {
+    area: f64,
+    value: f64,
+    max: f64,
+    last: SimTime,
+    start: SimTime,
+}
+
+impl FloatAverage {
+    pub fn new(value: f64) -> Self {
+        FloatAverage {
+            value,
+            max: value,
+            ..Default::default()
+        }
+    }
+
+    pub fn set(&mut self, now: SimTime, value: f64) {
+        self.area += self.value * (now - self.last).as_secs_f64();
+        self.last = now;
+        self.value = value;
+        self.max = self.max.max(value);
+    }
+
+    /// Starts measuring from `now`, keeping the current value.
+    pub fn reset(&mut self, now: SimTime) {
+        self.area = 0.0;
+        self.last = now;
+        self.start = now;
+        self.max = self.value;
+    }
+
+    /// Mean, max and last value from the start to `now`.
+    pub fn result(&self, now: SimTime) -> VariableResult {
+        let span = (now - self.start).as_secs_f64();
+        let area = self.area + self.value * (now - self.last).as_secs_f64();
+        VariableResult {
+            mean: if span > 0.0 { area / span } else { self.value },
+            max: self.max,
+            last: self.value,
+        }
     }
 }
 

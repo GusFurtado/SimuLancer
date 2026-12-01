@@ -138,8 +138,8 @@ Be clear about what you give up:
 | Too much hidden in the GUI | The text file is the source of truth. The web app, drawing included, edits it, so nothing lives only in the GUI. | done |
 | Implicit default behavior | Tie-breaking, blocking and failure rules are documented; routing and merging rules are required whenever there's a choice. | done |
 | Too many overlapping features | One way to express each thing. | done |
-| Abstraction leaks, weak programming | A deliberately small model language, plus the API for anything beyond it; a scripting escape hatch is an open question. | partial |
-| Hard to model non-standard systems | Lines, cells, stores and service systems: failures, part types, shared resources, shifts, batches, assembly and splitting, restocking, vehicles, paced lines, attributes, priorities, conditional routing and customers who give up. Several of them are checked against exact results. Conveyors accumulate or not (the whole belt stops). Still missing: a scripting escape hatch. See [Model files](../models.md). | partial |
+| Abstraction leaks, weak programming | A deliberately small model language that grows as real models need it: attributes, variables, formulas, signals and held queues, plus the API for anything beyond it. No scripting language, on purpose ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)). | partial |
+| Hard to model non-standard systems | Lines, cells, stores and service systems: failures, part types, shared resources, shifts, batches, assembly and splitting, restocking, vehicles, paced lines, attributes, priorities, conditional routing and customers who give up. Several of them are checked against exact results. Conveyors accumulate or not (the whole belt stops). Variables, signals and queues that hold parts until a signal or a condition cover Arena's Assign, Hold and Signal. No scripting language. See [Model files](../models.md). | partial |
 
 ## 6. Data integration
 

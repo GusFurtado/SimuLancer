@@ -37,6 +37,8 @@ pub struct Names<'a> {
     pub attributes: &'a [(&'a str, Kind)],
     /// Part types, for `type == <name>`.
     pub entities: &'a [&'a str],
+    /// The model's variables, in [`simulancer_engine::Spec`] order: plain numbers.
+    pub variables: &'a [&'a str],
 }
 
 const TIME_UNITS: &[&str] = &["ms", "s", "min", "h", "d"];
@@ -342,15 +344,29 @@ impl Parser<'_> {
         if let Some(i) = self.names.attributes.iter().position(|(n, _)| *n == word) {
             return Ok((Expr::Attribute(i), self.names.attributes[i].1));
         }
+        if let Some(i) = self.names.variables.iter().position(|n| *n == word) {
+            return Ok((Expr::Variable(i), Kind::Number));
+        }
         let known: Vec<String> = self
             .names
             .attributes
             .iter()
             .map(|(n, _)| format!("`{n}`"))
+            .chain(self.names.variables.iter().map(|n| format!("`{n}`")))
             .collect();
         Err(format!(
-            "`{word}` in `{}` isn't an attribute (attributes: {}), `now` or a distribution",
+            "`{word}` in `{}` isn't {} ({}: {}), `now` or a distribution",
             self.whole(),
+            if self.names.variables.is_empty() {
+                "an attribute"
+            } else {
+                "an attribute or a variable"
+            },
+            if self.names.variables.is_empty() {
+                "attributes"
+            } else {
+                "attributes and variables"
+            },
             if known.is_empty() {
                 "none".into()
             } else {
@@ -456,6 +472,7 @@ mod tests {
     const NAMES: Names = Names {
         attributes: ATTRIBUTES,
         entities: &["frame", "wheel-set"],
+        variables: &[],
     };
 
     fn kind(text: &str) -> Kind {

@@ -90,14 +90,14 @@ use crate::SimTime;
 use crate::events::{Event, EventList};
 use crate::measuring::{NO_STARTS, Starts, Tracker};
 use crate::results::{
-    ConveyorResult, FleetResult, Histogram, LineResult, ReplicationResult, ResourceResult,
-    ServerResult, SinkResult, SourceResult, Tally, TimeAverage, Totals, TypeResult,
+    ConveyorResult, FleetResult, FloatAverage, Histogram, LineResult, ReplicationResult,
+    ResourceResult, ServerResult, SinkResult, SourceResult, Tally, TimeAverage, Totals, TypeResult,
 };
 use crate::rng::Rng;
 use crate::spec::{
-    Arrivals, CapacityProfile, Conveyor, Distribution, FailureClock, InputRule, MAX_ATTRIBUTES,
-    MAX_CARRIED, Node, OnFailure, OrderQuantity, Place, QueueOrder, Restock, Routing, ServerKind,
-    Spec, WhenBlocked,
+    Arrivals, CapacityProfile, Conveyor, Distribution, FailureClock, Hold, InputRule,
+    MAX_ATTRIBUTES, MAX_CARRIED, Node, OnFailure, OrderQuantity, Place, QueueOrder, Restock,
+    Routing, ServerKind, SetTarget, Spec, WhenBlocked,
 };
 use crate::trace::{Observer, PartId, TraceEvent};
 
@@ -316,6 +316,19 @@ struct ConveyorState {
     /// Non-accumulating conveyors: when the whole belt stopped, because its
     /// head reached the end and couldn't leave yet.
     stopped_at: Option<SimTime>,
+    /// Held queues (`hold`): whether the head may go on.
+    gate: Gate,
+}
+
+/// Whether a queue's head may go on.
+#[derive(Debug, Clone, Copy)]
+enum Gate {
+    /// No hold.
+    Open,
+    /// Held until a signal: the parts at the front a signal has let go.
+    Signal { released: usize },
+    /// Held while a condition on the variables is false.
+    Condition { open: bool },
 }
 
 impl ConveyorState {
@@ -355,7 +368,18 @@ impl ConveyorState {
         }
     }
 
+    /// The head is at the end and may go on.
     fn head_at_end(&self, c: &Conveyor, now: SimTime) -> bool {
+        self.head_reached_end(c, now)
+            && match self.gate {
+                Gate::Open => true,
+                Gate::Signal { released } => released > 0,
+                Gate::Condition { open } => open,
+            }
+    }
+
+    /// The head is at the end, held or not.
+    fn head_reached_end(&self, c: &Conveyor, now: SimTime) -> bool {
         self.positions(c, now)
             .next()
             .is_some_and(|head| head >= c.length - EPS)
@@ -387,6 +411,7 @@ fn pick_output(
     outputs: &[usize],
     part: &Part,
     now: SimTime,
+    variables: &[f64],
     rng: &mut Rng,
     next: &mut usize,
 ) -> Target {
@@ -398,8 +423,9 @@ fn pick_output(
         Routing::ByCondition(routes) => routes
             .iter()
             .find(|(when, _)| {
-                when.as_ref()
-                    .is_none_or(|w| w.eval(&part.attributes, part.entity, now, rng) != 0.0)
+                when.as_ref().is_none_or(|w| {
+                    w.eval(&part.attributes, part.entity, now, variables, rng) != 0.0
+                })
             })
             .map(|&(_, c)| c),
         Routing::Probability(weights) => {
@@ -525,6 +551,11 @@ struct Sim<'a, O: Observer> {
     totals: Totals,
     /// The model's own measures.
     measuring: Tracker<'a>,
+    /// The model's variables, and their averages over time.
+    variables: Vec<f64>,
+    variable_averages: Vec<FloatAverage>,
+    /// For held queues' conditions, which draw nothing (validated).
+    hold_rng: Rng,
     /// Servers and conveyors whose sampled state may have changed since the
     /// last sample: only those are sampled after an event, so an event costs
     /// the same in a model of 10 objects or 10,000.
@@ -657,6 +688,12 @@ impl<'a, O: Observer> Sim<'a, O> {
                 full: TimeAverage::default(),
                 empty: TimeAverage::default(),
                 stopped_at: None,
+                gate: match &c.hold {
+                    None => Gate::Open,
+                    Some(Hold::Signal { .. }) => Gate::Signal { released: 0 },
+                    // Set from the variables' starting values in `run`.
+                    Some(Hold::Condition(_)) => Gate::Condition { open: false },
+                },
             })
             .collect();
         let experiment = &spec.experiment;
@@ -762,6 +799,13 @@ impl<'a, O: Observer> Sim<'a, O> {
             sink_by_type: vec![vec![(0, Tally::default()); spec.entities.len()]; spec.sinks.len()],
             totals: Totals::default(),
             measuring: Tracker::new(spec, stream("measures".to_string())),
+            variables: spec.variables.iter().map(|v| v.initial).collect(),
+            variable_averages: spec
+                .variables
+                .iter()
+                .map(|v| FloatAverage::new(v.initial))
+                .collect(),
+            hold_rng: stream("holds".to_string()),
             dirty: Dirty {
                 all: true,
                 server_marked: vec![false; spec.servers.len()],
@@ -773,6 +817,8 @@ impl<'a, O: Observer> Sim<'a, O> {
 
     fn run(&mut self) {
         self.events.schedule(self.end, Event::RunEnd);
+        // Held queues whose condition holds from the start are open.
+        self.variables_changed();
         if self.spec.experiment.warmup > SimTime::ZERO {
             self.events
                 .schedule(self.spec.experiment.warmup, Event::WarmupEnd);
@@ -982,6 +1028,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                 &source_spec.outputs,
                 &part,
                 self.now,
+                &self.variables,
                 &mut state.routing_rng,
                 &mut state.next_output,
             );
@@ -1157,6 +1204,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                 self.now,
                 part.entity,
                 &part.attributes,
+                &self.variables,
                 &mut part.starts,
             );
         }
@@ -1169,22 +1217,116 @@ impl<'a, O: Observer> Sim<'a, O> {
     /// formula sees the values set before it.
     fn set_attributes(&mut self, part: &mut Part, at: Node) {
         let spec = self.spec;
-        let (sets, rng) = match at {
-            Node::Source(i) => (&spec.sources[i].sets, &mut self.sources[i].sets_rng),
-            Node::Server(i) => (&spec.servers[i].sets, &mut self.servers[i].sets_rng),
-            Node::Sink(_) => return,
+        let (sets, signals, rng) = match at {
+            Node::Source(i) => (
+                &spec.sources[i].sets,
+                &spec.sources[i].signals,
+                &mut self.sources[i].sets_rng,
+            ),
+            Node::Server(i) => (
+                &spec.servers[i].sets,
+                &spec.servers[i].signals,
+                &mut self.servers[i].sets_rng,
+            ),
+            // Sinks set only variables, which draw nothing from a stream of
+            // their own: the hold stream stays unused.
+            Node::Sink(i) => (
+                &spec.sinks[i].sets,
+                &spec.sinks[i].signals,
+                &mut self.hold_rng,
+            ),
         };
-        for (attribute, formula) in sets {
-            let value = formula.eval(&part.attributes, part.entity, self.now, rng);
-            part.attributes[*attribute] = value;
-            self.observer.record(
+        let mut changed = false;
+        for (target, formula) in sets {
+            let value = formula.eval(
+                &part.attributes,
+                part.entity,
                 self.now,
-                TraceEvent::Set {
-                    part: part.id,
-                    attribute: *attribute,
-                    value,
-                },
+                &self.variables,
+                rng,
             );
+            match *target {
+                SetTarget::Attribute(attribute) => {
+                    part.attributes[attribute] = value;
+                    self.observer.record(
+                        self.now,
+                        TraceEvent::Set {
+                            part: part.id,
+                            attribute,
+                            value,
+                        },
+                    );
+                }
+                SetTarget::Variable(v) => {
+                    self.variables[v] = value;
+                    self.variable_averages[v].set(self.now, value);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.variables_changed();
+        }
+        for &signal in signals {
+            self.signal(signal);
+        }
+    }
+
+    // --- Holds and signals ---
+
+    /// A signal came: each queue held for it lets the parts waiting now go,
+    /// up to its `releases`.
+    fn signal(&mut self, signal: usize) {
+        for conveyor in 0..self.spec.conveyors.len() {
+            let Some(Hold::Signal {
+                signal: s,
+                releases,
+            }) = &self.spec.conveyors[conveyor].hold
+            else {
+                continue;
+            };
+            if *s != signal {
+                continue;
+            }
+            let state = &mut self.conveyors[conveyor];
+            let Gate::Signal { released } = &mut state.gate else {
+                unreachable!("a signal hold has a signal gate");
+            };
+            let before = *released;
+            let waiting = state.belt.len();
+            *released = match releases {
+                None => waiting,
+                Some(n) => (before + *n as usize).min(waiting),
+            };
+            if before == 0 && *released > 0 {
+                self.kick(conveyor);
+            }
+        }
+    }
+
+    /// Variables changed: held queues check their conditions again.
+    fn variables_changed(&mut self) {
+        for conveyor in 0..self.spec.conveyors.len() {
+            let Some(Hold::Condition(condition)) = &self.spec.conveyors[conveyor].hold else {
+                continue;
+            };
+            let open = condition.eval(&[], 0, self.now, &self.variables, &mut self.hold_rng) != 0.0;
+            let Gate::Condition { open: was } = &mut self.conveyors[conveyor].gate else {
+                unreachable!("a condition hold has a condition gate");
+            };
+            let opened = open && !*was;
+            *was = open;
+            if opened {
+                self.kick(conveyor);
+            }
+        }
+    }
+
+    /// A held queue may let its head go now: if the head is already at the
+    /// end, the next object gets it as if it had just arrived.
+    fn kick(&mut self, conveyor: usize) {
+        if self.conveyors[conveyor].head_reached_end(&self.spec.conveyors[conveyor], self.now) {
+            self.head_at_end(conveyor);
         }
     }
 
@@ -1647,6 +1789,11 @@ impl<'a, O: Observer> Sim<'a, O> {
             return; // already taken
         };
         let mut gone = state.belt.remove(at).expect("found").part;
+        if let Gate::Signal { released } = &mut state.gate
+            && at < *released
+        {
+            *released -= 1;
+        }
         state.gave_up += 1;
         state.departed_total += 1;
         self.totals.lost += 1;
@@ -1683,6 +1830,10 @@ impl<'a, O: Observer> Sim<'a, O> {
     /// The head part reached the end: sinks take it at once; servers decide.
     fn head_at_end(&mut self, conveyor: usize) {
         match self.spec.conveyors[conveyor].to {
+            // Held: a signal or the condition opening calls back.
+            Node::Sink(_)
+                if !self.conveyors[conveyor]
+                    .head_at_end(&self.spec.conveyors[conveyor], self.now) => {}
             Node::Sink(sink) => {
                 let part = self.take_head(conveyor);
                 self.exit(sink, part);
@@ -1710,6 +1861,9 @@ impl<'a, O: Observer> Sim<'a, O> {
         }
         // A non-accumulating belt moves again.
         state.stopped_at = None;
+        if let Gate::Signal { released } = &mut state.gate {
+            *released -= 1;
+        }
         let mut head = state.belt.pop_front().expect("head exists");
         state.departed_total += 1;
         let time = (now - head.entered).as_secs_f64();
@@ -2516,6 +2670,7 @@ impl<'a, O: Observer> Sim<'a, O> {
             &spec.outputs,
             &part,
             self.now,
+            &self.variables,
             &mut s.routing_rng,
             &mut s.next_output,
         );
@@ -2564,6 +2719,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                         outputs,
                         &next,
                         self.now,
+                        &self.variables,
                         &mut s.routing_rng,
                         &mut s.next_output,
                     );
@@ -2691,6 +2847,7 @@ impl<'a, O: Observer> Sim<'a, O> {
         let by_type = &mut self.sink_by_type[sink][part.entity];
         by_type.0 += 1;
         by_type.1.add(time);
+        self.set_attributes(&mut part, Node::Sink(sink));
         self.observer.record(
             self.now,
             TraceEvent::Exited {
@@ -2979,6 +3136,8 @@ impl<'a, O: Observer> Sim<'a, O> {
             types.iter_mut().for_each(|t| *t = (0, Tally::default()));
         }
         self.measuring.reset();
+        let now = self.now;
+        self.variable_averages.iter_mut().for_each(|v| v.reset(now));
     }
 
     fn result(&self) -> ReplicationResult {
@@ -3129,6 +3288,11 @@ impl<'a, O: Observer> Sim<'a, O> {
                     .map(|c| c.parts.mean())
                     .collect::<Vec<_>>(),
             ),
+            variables: self
+                .variable_averages
+                .iter()
+                .map(|v| v.result(self.now))
+                .collect(),
             totals: Totals {
                 in_system: in_system as u64,
                 ..self.totals.clone()

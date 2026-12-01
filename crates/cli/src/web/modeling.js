@@ -754,6 +754,7 @@ function renderSide() {
 const DEFINITIONS = [
   ["part-types", () => say("Part types"), tree => typesOf(tree), partTypesPanel],
   ["attributes", () => say("Part attributes"), tree => attributesOf(tree), attributesPanel],
+  ["variables", () => "Variables", tree => variablesOf(tree), variablesPanel],
   ["resources", () => "Resources", tree => Object.keys(tree.resources || {}), resourcesPanel],
   ["vehicles", () => "Vehicles", tree => Object.keys(tree.vehicles || {}), vehiclesPanel],
   ["lines", () => "Paced lines", tree => Object.keys(tree.lines || {}), linesPanel],
@@ -1605,7 +1606,7 @@ function panel(tree) {
         sec("flow", "Flow", { used: !!(node.when_blocked || node.output?.rule), summary: joined(node.when_blocked && `when full: ${node.when_blocked}`, ruleName("out", node.output)) },
           field("When the conveyor is full", `${p}.when_blocked`, "select", ["wait", "drop"]),
           outputRule(tree, p, outputs)),
-        attributesSection("sources", node, setsField(tree, p, say("on each new part"))),
+        attributesSection("sources", node, setsField(tree, p, say("on each new part")), signalsField(tree, p, say("as each part arrives"))),
         costSection(p, [["per_part", say(node.restocks ? "Each part delivered" : "Each part that arrives")],
           ...(node.restocks ? [["per_order", "Each order placed"]] : [])]));
     }
@@ -1638,7 +1639,7 @@ function panel(tree) {
         sec("flow", "Flow", { used: !!(node.input?.rule || node.output?.rule), summary: joined(ruleName("in", node.input), ruleName("out", node.output)) },
           inputRule(tree, p, inputs),
           outputRule(tree, p, outputs)),
-        attributesSection("servers", node, setsField(tree, p, say("when a part is done, before it leaves"))),
+        attributesSection("servers", node, setsField(tree, p, say("when a part is done, before it leaves")), signalsField(tree, p, say("when a part is done"))),
         costSection(p, timeRates(tree, node, node.batch ? "each batch" : "each slot")));
     }
     case "conveyors":
@@ -1658,10 +1659,16 @@ function panel(tree) {
         queueOrderField(tree, p),
         field("Target wait (for a service level)", `${p}.target_wait`, "text", [], "none, e.g. 5 min"),
         patienceField(tree, p),
+        holdField(tree, p),
         countField(say("Starts with (parts in it at the start)"), `${p}.starts_with`, "none", "f-starts-with"),
         costSection(p, [["per_part_hour", say("Per hour, each part waiting")]]));
-    default:
-      return el("div", {}, header, el("p", { class: "hint" }, say("Sinks take every part; there's nothing to set.")));
+    default: {
+      const sets = setsField(tree, p, say("as each part arrives"), true);
+      const signals = signalsField(tree, p, say("as each part arrives"));
+      return el("div", {}, header, sets || signals
+        ? el("div", {}, el("p", { class: "hint" }, say("Sinks take every part.")), sets, signals)
+        : el("p", { class: "hint" }, say("Sinks take every part; there's nothing to set.")));
+    }
   }
 }
 
@@ -1672,9 +1679,12 @@ const joined = (...parts) => parts.filter(x => x !== null && x !== undefined && 
 const ruleName = (side, rule) => rule?.rule ? `${side}: ${rule.rule.replaceAll("_", " ")}` : "";
 
 /** The attributes an object sets, as a section of its own. */
-function attributesSection(kind, node, sets) {
+function attributesSection(kind, node, sets, signals = null) {
   const names = Object.keys(node.sets || {});
-  return section(kind, "attributes", "Attributes", { used: names.length > 0, summary: names.join(", ") }, sets);
+  const sent = namesList(node.signals);
+  const tree = currentTree();
+  const title = variablesOf(tree).length || signalsAwaited(tree).length || sent.length ? "Sets and signals" : "Attributes";
+  return section(kind, "attributes", title, { used: names.length > 0 || sent.length > 0, summary: joined(names.join(", "), sent.length && `signals ${sent.join(", ")}`) }, sets, signals);
 }
 
 /** When parts arrive: a steady time between arrivals, or a rate by time of day. */
@@ -2408,6 +2418,58 @@ function attributesPanel(tree) {
     names.length < 8 ? el("button", { id: "add-attribute", onclick: () => setChange(`attributes.${freeAttributeName(names)}`, { default: 0 }) }, "+ Attribute") : null);
 }
 
+const variablesOf = tree => Object.keys(tree.variables || {});
+
+/** Numbers the whole model shares (`variables:`): counters and flags. */
+function variablesPanel(tree) {
+  const names = variablesOf(tree);
+  return el("div", { class: "group", id: "variables" },
+    el("div", { class: "group-title" }, "Variables"),
+    el("p", { class: "hint", style: "margin: 0 0 8px" }, say("Numbers the whole model shares, like the parts inside an area or whether a line is on. Sources, servers and sinks change them with Sets; formulas and held queues read them. The results report each one's mean over time and its highest value.")),
+    ...names.map(v => el("div", { class: "resource" },
+      el("div", { class: "row", style: "align-items: center" },
+        el("input", { value: v, "aria-label": `variable ${v}`, "data-variable": v, onchange: e => renameVariable(v, e.target.value.trim()) }),
+        el("button", { style: "flex: 0", onclick: () => deleteVariable(v), title: `Remove ${v}` }, "Remove")),
+      field("Starts at", `variables.${v}`))),
+    el("button", { id: "add-variable", onclick: () => setChange(`variables.${freeVariableName(tree)}`, 0) }, "+ Variable"));
+}
+
+function freeVariableName(tree) {
+  const taken = [...variablesOf(tree), ...attributesOf(tree)];
+  for (let i = 1; ; i++) if (!taken.includes(`counter_${i}`)) return `counter_${i}`;
+}
+
+/** Renames a variable everywhere: the `sets` that change it and the formulas that read it. */
+function renameVariable(oldName, newName) {
+  const tree = currentTree();
+  if (newName === oldName) return;
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(newName) || FORMULA_WORDS.includes(newName) || variablesOf(tree).includes(newName) || attributesOf(tree).includes(newName)) {
+    state.message = { kind: "error", text: `“${newName}” can't be used: variable names use letters, digits and _, must be unique among variables and attributes, and can't be a word formulas use (like now, min or uniform).` };
+    return renderEditor();
+  }
+  const word = new RegExp(`\\b${oldName}\\b`, "g");
+  batch(() => {
+    setChange("variables", Object.fromEntries(Object.entries(tree.variables).map(([k, v]) => [k === oldName ? newName : k, v])));
+    rewriteFormulas(tree, text => text.replace(word, newName), k => k === oldName ? newName : k);
+    renameInDraft(`variables.${oldName}`, `variables.${newName}`, oldName, newName);
+  });
+}
+
+/** Removes a variable and stops setting it; formulas still reading it show an error. */
+function deleteVariable(name) {
+  const tree = currentTree();
+  batch(() => {
+    for (const section of ["sources", "servers", "sinks"]) {
+      for (const [node, value] of Object.entries(tree[section] || {})) {
+        if (!value?.sets || !(name in value.sets)) continue;
+        const sets = { ...value.sets }; delete sets[name];
+        setChange(`${section}.${node}.sets`, Object.keys(sets).length ? sets : null);
+      }
+    }
+    setChange(variablesOf(tree).length > 1 ? `variables.${name}` : "variables", null);
+  });
+}
+
 function freeAttributeName(names) {
   for (let i = names.length + 1; ; i++) if (!names.includes(`attribute_${i}`)) return `attribute_${i}`;
 }
@@ -2419,9 +2481,14 @@ function rewriteFormulas(tree, rewrite, renameKey = k => k) {
     const next = rewrite(measure.when);
     if (next !== measure.when) setChange(`measures.${m}.when`, next);
   }
-  for (const section of ["sources", "servers"]) {
+  for (const [q, queue] of Object.entries(tree.queues || {})) {
+    if (typeof queue.hold?.until !== "string") continue;
+    const next = rewrite(queue.hold.until);
+    if (next !== queue.hold.until) setChange(`queues.${q}.hold`, { ...queue.hold, until: next });
+  }
+  for (const section of ["sources", "servers", "sinks"]) {
     for (const [name, node] of Object.entries(tree[section] || {})) {
-      if (!node.sets) continue;
+      if (!node?.sets) continue;
       const next = Object.fromEntries(Object.entries(node.sets).map(([k, v]) => [renameKey(k), typeof v === "string" ? rewrite(v) : v]));
       if (!equal(next, node.sets)) setChange(`${section}.${name}.sets`, next);
     }
@@ -2602,8 +2669,8 @@ function renameInMeasures(tree, oldName, newName) {
 }
 
 /** The attributes a source or server sets, each with a formula. */
-function setsField(tree, p, when) {
-  const names = attributesOf(tree);
+function setsField(tree, p, when, variablesOnly = false) {
+  const names = [...(variablesOnly ? [] : attributesOf(tree)), ...variablesOf(tree)];
   if (!names.length) return null;
   const path = `${p}.sets`;
   const sets = getAt(tree, path) || {};
@@ -2624,8 +2691,116 @@ function setsField(tree, p, when) {
         el("input", { value: formula, "data-set": a, "aria-label": `formula for ${a}`, spellcheck: "false", onchange: e => update({ ...sets, [a]: e.target.value.trim() || a }) }),
         error ? el("div", { class: "message" }, error.message) : null);
     }),
-    unset.length ? el("button", { id: "add-set", onclick: () => update({ ...sets, [unset[0]]: unset[0] }) }, "+ Set an attribute") : null,
-    el("p", { class: "hint", style: "margin: 6px 0 0" }, "Formulas use attributes, now, times like 4 h, + - * / and draws like uniform(1, 10). Examples: now + 4 h, rework + 1."));
+    unset.length ? el("button", { id: "add-set", onclick: () => update({ ...sets, [unset[0]]: unset[0] }) },
+      variablesOnly ? "+ Set a variable" : variablesOf(tree).length ? "+ Set an attribute or variable" : "+ Set an attribute") : null,
+    el("p", { class: "hint", style: "margin: 6px 0 0" }, variablesOf(tree).length
+      ? "Formulas use attributes, variables, now, times like 4 h, + - * / and draws like uniform(1, 10). Examples: now + 4 h, inside + 1."
+      : "Formulas use attributes, now, times like 4 h, + - * / and draws like uniform(1, 10). Examples: now + 4 h, rework + 1."));
+}
+
+/** The signals an object sends, which held queues wait for: shown once the model holds a queue for one. */
+function signalsField(tree, p, when) {
+  const awaited = signalsAwaited(tree);
+  const sent = namesList(getAt(tree, `${p}.signals`));
+  if (!awaited.length && !sent.length) return null;
+  const path = `${p}.signals`;
+  const error = errorFor(path);
+  return el("div", { class: `field${isChanged(path) ? " changed" : ""}${error ? " error" : ""}` },
+    el("label", { for: "f-signals" }, `Sends a signal ${when}`,
+      isChanged(path) ? el("button", { class: "reset", onclick: () => resetChange(path) }, "reset") : null),
+    el("select", {
+      id: "f-signals", onchange: e => setChange(path, e.target.value || null),
+    }, el("option", { value: "", selected: !sent.length || null }, "none"),
+      ...[...new Set([...awaited, ...sent])].map(n => el("option", { value: n, selected: sent[0] === n || null }, n))),
+    sent.length > 1 ? el("p", { class: "hint" }, `Also sends ${sent.slice(1).join(", ")} (edit the model file to change those).`) : null,
+    error ? el("div", { class: "message" }, error.message) : null);
+}
+
+/** `ready` or `[ready, go]` as a list. */
+const namesList = v => v === undefined || v === null ? [] : Array.isArray(v) ? v : [v];
+/** The signals held queues wait for. */
+const signalsAwaited = tree => [...new Set(Object.values(tree.queues || {}).map(q => q.hold?.signal).filter(Boolean))];
+/** Who sends each signal: name -> ["sink shipped", ...]. */
+function signalSenders(tree) {
+  const out = {};
+  for (const section of ["sources", "servers", "sinks"]) {
+    for (const [name, node] of Object.entries(tree[section] || {})) {
+      for (const signal of namesList(node?.signals)) (out[signal] ||= []).push(name);
+    }
+  }
+  return out;
+}
+
+/** What keeps a queue's parts: nothing, a signal, or a condition on the variables (Arena's Hold). */
+function holdField(tree, p) {
+  const path = `${p}.hold`;
+  const hold = getAt(tree, path);
+  const current = !hold ? "none" : hold.until !== undefined ? "condition" : "signal";
+  const error = errorFor(path);
+  const queueName = p.split(".")[1];
+  const mode = el("select", {
+    id: "f-hold-mode",
+    onchange: e => {
+      const v = e.target.value;
+      if (v === "none") return setChange(path, null);
+      if (v === "signal") return setChange(path, { signal: hold?.signal || `release_${queueName}` });
+      setChange(path, { until: hold?.until || (variablesOf(tree)[0] ? `${variablesOf(tree)[0]} > 0` : "") });
+    },
+  }, [["none", say("No: parts go on as soon as they can")], ["signal", "Until a signal"], ["condition", "Until a condition on the variables"]]
+    .map(([v, text]) => el("option", { value: v, selected: v === current || null }, text)));
+  const parts = [el("label", { for: "f-hold-mode" }, say("Holds parts"),
+    isChanged(path) ? el("button", { class: "reset", onclick: () => resetChange(path) }, "reset") : null), mode];
+  if (current === "signal") {
+    const senders = signalSenders(tree)[hold.signal] || [];
+    const objects = [...Object.keys(tree.sources || {}), ...Object.keys(tree.servers || {}), ...Object.keys(tree.sinks || {})];
+    const sectionOf = name => ["sources", "servers", "sinks"].find(s => tree[s] && name in tree[s]);
+    parts.push(
+      el("div", { class: "params" },
+        el("label", { class: "param" }, "Signal",
+          el("input", { id: "f-hold-signal", value: hold.signal, spellcheck: "false",
+            onchange: e => {
+              const next = e.target.value.trim();
+              if (!next || next === hold.signal) return renderEditor();
+              batch(() => {
+                // The objects that sent the old name send the new one.
+                for (const name of senders) {
+                  const at = `${sectionOf(name)}.${name}.signals`;
+                  const list = [...new Set(namesList(getAt(tree, at)).map(n => n === hold.signal ? next : n))];
+                  setChange(at, list.length === 1 ? list[0] : list);
+                }
+                setChange(path, { ...hold, signal: next });
+              });
+            } })),
+        el("label", { class: "param" }, "Each lets go",
+          el("input", { id: "f-hold-releases", value: hold.releases ?? "", placeholder: "all waiting",
+            onchange: e => {
+              const raw = e.target.value.trim();
+              const next = { ...hold };
+              if (!raw || raw === "all") delete next.releases; else next.releases = /^\d+$/.test(raw) ? Number(raw) : raw;
+              setChange(path, next);
+            } }))),
+      el("label", { for: "f-hold-sender" }, "Sent by"),
+      el("select", {
+        id: "f-hold-sender",
+        onchange: e => batch(() => {
+          for (const name of senders) setChange(`${sectionOf(name)}.${name}.signals`, null);
+          if (e.target.value) setChange(`${sectionOf(e.target.value)}.${e.target.value}.signals`, hold.signal);
+        }),
+      }, el("option", { value: "", selected: !senders.length || null }, "nobody yet"),
+        ...objects.map(o => el("option", { value: o, selected: senders[0] === o || null }, `${o} (${sectionOf(o).slice(0, -1)})`))),
+      el("p", { class: "hint" }, say(senders.length
+        ? `Each part that ${senders.map(n => sectionOf(n) === "sinks" ? `reaches ${n}` : sectionOf(n) === "sources" ? `arrives at ${n}` : `finishes at ${n}`).join(" or ")} sends it; the parts waiting then go on, and later ones wait for the next.`
+        : "Pick the source, server or sink whose parts send it.")));
+  } else if (current === "condition") {
+    parts.push(
+      el("input", { id: "f-hold-until", value: hold.until, spellcheck: "false", placeholder: "inside < 5",
+        onchange: e => setChange(path, { until: e.target.value.trim() }) }),
+      el("p", { class: "hint" }, variablesOf(tree).length
+        ? `Parts wait while it's false, and go on when a change to a variable makes it true. It reads the variables: ${variablesOf(tree).join(", ")}.`
+        : "Add a variable under Definitions first: the condition reads the model's variables."));
+  }
+  if (error) parts.push(el("div", { class: "message" }, error.message));
+  return el("div", { class: `field dist${isChanged(path) ? " changed" : ""}${error ? " error" : ""}` }, ...parts);
 }
 
 /** What a source creates: one type, or a mix with shares. */

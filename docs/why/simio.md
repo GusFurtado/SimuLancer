@@ -77,7 +77,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 ## What you give up
 
 - **3D**, Gantt charts and planning. SimuLancer animates in 2D and is for design decisions, not daily schedules.
-- **Processes**, add-on process triggers, model states and events. SimuLancer's logic is attributes, formulas and routing rules, so models that coordinate entities through processes and events don't fit yet. Whether to add an escape hatch for such logic is open ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
+- **Processes** and add-on process triggers. SimuLancer's logic is attributes, variables, formulas, routing rules and held queues; there's no process language, and the model language grows a step at a time as real models need it ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
 - **Data tables** and binding them to spreadsheets or databases.
 - **Your own objects:** there's no way to build a new kind of object.
 - **Workers that move**, and task sequences on a server.
@@ -159,9 +159,9 @@ The biggest difference is where parts wait:
 | **Changeover matrix** | `changeover` per pair of part types |
 | **Data tables**, table row referencing | Not yet: values per part type go in the model (process time per type, routes by type). Reading inputs from files or databases is [#102](https://github.com/GusFurtado/SimuLancer/issues/102) |
 | **Sequence tables** | Partly: `by_type` routing at each object |
-| **States**, **Events** (Fire, Wait) | Attributes only; no global states or events |
-| **Processes** and add-on process triggers | None: logic is attributes (`sets` on a source or server), formulas and routing rules. Whether to add an escape hatch is open ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)) |
-| **Functions** | Formulas on attributes and `now` |
+| **States**, **Events** (Fire, Wait) | Attributes (per part), variables (model states: `variables`), signals (`signals:` fires one; a queue's `hold: { signal: … }` waits for it) and holds on a condition (`hold: { until: "…" }`) |
+| **Processes** and add-on process triggers | None: logic is `sets` (on a source, server or sink), formulas, routing rules, signals and held queues ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)) |
+| **Functions** | Formulas on attributes, variables and `now` |
 | **Elements**: failure | `failures` on a server |
 | **Elements**: material (bill of materials) | An assembly's kit (`assembles`); restocking a queue from a source (`restocks`, `reorder_point`) |
 | **Elements**: tally, state and output statistics | Built-in results, and the model's [measures](../models.md#measures-measures): the time between two points, parts through an object, parts in some objects together |

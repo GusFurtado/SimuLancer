@@ -570,6 +570,15 @@ fn collect_selected(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult
             }),
         }
     }
+    // The model's variables: their mean over time, and the highest.
+    for (i, v) in spec.variables.iter().enumerate() {
+        add("variable", &v.name, "mean", Unit::Count, &|r| {
+            r.variables[i].mean
+        });
+        add("variable", &v.name, "maximum", Unit::Count, &|r| {
+            r.variables[i].max
+        });
+    }
     out
 }
 
