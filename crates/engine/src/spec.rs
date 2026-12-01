@@ -35,7 +35,43 @@ pub struct Spec {
     pub lines: Vec<PacedLine>,
     /// The model's own measures (`measures:`), reported after the built-in ones.
     pub measures: Vec<Measure>,
+    /// Numbers the whole model shares (`variables:`): counters and flags
+    /// that `sets` change and formulas read.
+    pub variables: Vec<Variable>,
+    /// Signals objects send (`signals:`) and held queues wait for, by name.
+    pub signals: Vec<String>,
     pub experiment: Experiment,
+}
+
+/// A number the whole model shares, starting at `initial` in each replication.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Variable {
+    pub name: String,
+    pub initial: f64,
+}
+
+/// What a `sets` entry changes: an attribute of the part, or a variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetTarget {
+    /// Index into [`Spec::attributes`].
+    Attribute(usize),
+    /// Index into [`Spec::variables`].
+    Variable(usize),
+}
+
+/// What keeps the parts in a queue until they may go on (Arena's Hold).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Hold {
+    /// Until a signal (an index into [`Spec::signals`]) comes: each lets the
+    /// parts waiting then go, `releases` of them at most (`None`: all).
+    /// Parts that get on afterwards wait for the next signal.
+    Signal {
+        signal: usize,
+        releases: Option<u32>,
+    },
+    /// While a condition on the variables is false. It's checked again
+    /// whenever a variable changes.
+    Condition(Expr),
 }
 
 /// Most time-between measures a model can have: each part carries a start
@@ -107,6 +143,8 @@ pub enum Expr {
     Seconds(f64),
     /// Index into [`Spec::attributes`].
     Attribute(usize),
+    /// Index into [`Spec::variables`].
+    Variable(usize),
     /// The simulation clock, in seconds.
     Now,
     /// A random draw of times (in seconds) or of plain numbers.
@@ -138,32 +176,35 @@ pub enum BinaryOp {
 }
 
 impl Expr {
-    /// The value for a part with these attributes and type, at `now`.
+    /// The value for a part with these attributes and type, at `now`, with
+    /// the model's variables as they are.
     pub(crate) fn eval(
         &self,
         attributes: &[f64],
         entity: usize,
         now: SimTime,
+        variables: &[f64],
         rng: &mut Rng,
     ) -> f64 {
         let truth = |b: bool| if b { 1.0 } else { 0.0 };
         match self {
             Expr::Value(v) | Expr::Seconds(v) => *v,
             Expr::Attribute(i) => attributes[*i],
+            Expr::Variable(i) => variables[*i],
             Expr::Now => now.as_secs_f64(),
             Expr::Draw { distribution, .. } => rng.sample(distribution),
             Expr::IsType(e) => truth(entity == *e),
-            Expr::Neg(x) => -x.eval(attributes, entity, now, rng),
-            Expr::Not(x) => truth(x.eval(attributes, entity, now, rng) == 0.0),
+            Expr::Neg(x) => -x.eval(attributes, entity, now, variables, rng),
+            Expr::Not(x) => truth(x.eval(attributes, entity, now, variables, rng) == 0.0),
             Expr::Binary(op, a, b) => {
-                let a = a.eval(attributes, entity, now, rng);
+                let a = a.eval(attributes, entity, now, variables, rng);
                 // `and` and `or` don't evaluate (or draw) their right side when the left decides.
                 match op {
                     BinaryOp::And if a == 0.0 => return 0.0,
                     BinaryOp::Or if a != 0.0 => return 1.0,
                     _ => {}
                 }
-                let b = b.eval(attributes, entity, now, rng);
+                let b = b.eval(attributes, entity, now, variables, rng);
                 // Times are whole microseconds in the engine; compare them at that grain.
                 let close = (a - b).abs() < 1e-9;
                 match op {
@@ -342,9 +383,10 @@ pub struct Source {
     pub routing: Routing,
     /// Index into [`Spec::schedules`]: parts only arrive while it's on.
     pub schedule: Option<usize>,
-    /// Attributes set on each new part, in order: (index into
-    /// [`Spec::attributes`], value).
-    pub sets: Vec<(usize, Expr)>,
+    /// Attributes and variables set as each new part is created, in order.
+    pub sets: Vec<(SetTarget, Expr)>,
+    /// Signals sent as each part is created (indices into [`Spec::signals`]).
+    pub signals: Vec<usize>,
 }
 
 /// Time to set a station up for another part type.
@@ -506,9 +548,12 @@ pub struct Server {
     /// Indices into [`Spec::conveyors`], in file order.
     pub outputs: Vec<usize>,
     pub routing: Routing,
-    /// Attributes set on each part when its processing finishes, before it
-    /// picks its way out (and before a split, whose parts inherit them).
-    pub sets: Vec<(usize, Expr)>,
+    /// Attributes and variables set when a part's processing finishes,
+    /// before it picks its way out (and before a split, whose parts inherit
+    /// them).
+    pub sets: Vec<(SetTarget, Expr)>,
+    /// Signals sent when a part's processing finishes, after `sets`.
+    pub signals: Vec<usize>,
 }
 
 /// Which part types can get to each object (indexed by object, then by
@@ -741,6 +786,8 @@ pub struct Conveyor {
     pub order: QueueOrder,
     /// Queues only: how long a part waits before it gives up and leaves.
     pub patience: Option<PerType<Distribution>>,
+    /// Queues only: what keeps parts in it until they may go on.
+    pub hold: Option<Hold>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -802,6 +849,7 @@ impl Conveyor {
             starts_with: None,
             order: QueueOrder::FirstIn,
             patience: None,
+            hold: None,
         }
     }
 
@@ -849,6 +897,10 @@ impl Conveyor {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sink {
     pub name: String,
+    /// Variables set as each part arrives, in order.
+    pub sets: Vec<(SetTarget, Expr)>,
+    /// Signals sent as each part arrives, after `sets`.
+    pub signals: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

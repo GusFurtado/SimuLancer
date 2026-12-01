@@ -366,6 +366,30 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 - Engine tests check the hand-worked times on a deterministic belt for both kinds. The pinned results don't move: the accumulating path's arithmetic is unchanged.
 - The escape hatch for logic stays open; see the comment on the issue.
 
+## Variables, signals and held queues (2026-12-01, issue #103)
+
+The decision on #103 (2026-11-28) was to grow the model language a step at a time, with no scripting language. The next steps were global counters and Hold/Signal, which the Arena and Simio maps showed first. The user asked for them on 2026-12-01.
+
+- **`variables:`** are numbers the whole model shares, each with a starting value (text that reads as a number is accepted too, so the Modeling page's fields and decisions can write it).
+  - They share the formulas' namespace with attributes: a variable can't be named like an attribute.
+  - `sets` on sources, servers and sinks change them; sinks set only variables.
+  - Formulas read them anywhere: routing conditions, a measure's `when`, other `sets`. `Expr::Variable`, and `Expr::eval` takes the variables.
+  - Results: a `variable` row for each, *mean* (time-weighted, over the measured period) and *maximum*, with the `count` unit.
+- **`signals:`** on a source (per part created), a server (per part finished, after its `sets`) or a sink (per part arrived) sends a signal by name.
+  - A signal no queue holds for is an error, and so is a hold for a signal no object sends, so a typo can't make parts wait forever.
+- **A queue's `hold:`**:
+  - `{ signal, releases }` keeps parts until a signal, which lets go the parts waiting then (`releases` at most, all by default). Parts that get on later wait for the next one, as in Arena's Hold/Signal with a limit.
+  - `{ until }` keeps them while a condition on the variables is false.
+  - In the engine, a queue's head counts as at the end only when its gate is open. Releasing a queue *kicks* it: a head already at the end goes to the next object as if it had just arrived. A part that gives up from among the released ones takes one release with it.
+  - The condition is checked again only when a variable changes, which is why it can't read `now`, attributes or draws (rejected when the model loads).
+- **No scripting language, still.** Search, Match and Pickup/Dropoff aren't covered. The Arena and Simio maps say so, and the why page's two rows stay *partial*.
+- **In the UI** (the placement rule):
+  - *Variables* is a definition (the model names them): starting values, rename (rewrites the formulas and `sets` that use it) and remove.
+  - The *Sets* section of sources, servers and sinks offers variables (a sink: variables only). It's titled *Sets and signals* once the model has variables or signals.
+  - A queue's *Holds parts* field picks no hold, a signal (its name, how many each lets go, and the object that sends it) or a condition.
+  - Objects show *Sends a signal* once the model holds a queue for one.
+- **Results don't change** for models without these keys: every pinned result is the same.
+
 ## Benchmark, and sampling only what changed (2026-11-27, issue #100)
 
 - `bench/bench.py` (Python, stdlib only): K parallel lines of L stations with failures, one replication on one thread, timed with `wait4` for peak memory; cases for objects (100, 1,000, 10,000), parts in the system, run length and the event log. Results in `docs/performance.md`.

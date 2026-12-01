@@ -69,7 +69,7 @@ A whole number of parts, from 1 to 100,000: `20`, `{ min: 20, max: 30 }` (each v
 
 ### Formulas
 
-Formulas compute attribute values and route conditions. Precedence, lowest first:
+Formulas compute attribute and variable values, route conditions and held queues' conditions. Precedence, lowest first:
 
 ```ebnf
 formula    = or ;
@@ -81,10 +81,10 @@ comparison = "type", ("==" | "!="), part-type
 sum        = product, {("+" | "-"), product} ;
 product    = unary, {("*" | "/"), unary} ;
 unary      = "-", unary | atom ;
-atom       = "(", formula, ")" | number, [" ", time-unit] | "now" | attribute | distribution ;
+atom       = "(", formula, ")" | number, [" ", time-unit] | "now" | attribute | variable | distribution ;
 ```
 
-Each formula has a kind: a time, a plain number or a condition. Kinds are checked: a time plus a number is an error, a time divided by a time is a number, and only conditions combine with `and`, `or` and `not`. Bare numbers in formulas are plain numbers; default units don't apply.
+A variable is always a plain number. A held queue's `until` reads only variables and numbers. Each formula has a kind: a time, a plain number or a condition. Kinds are checked: a time plus a number is an error, a time divided by a time is a number, and only conditions combine with `and`, `or` and `not`. Bare numbers in formulas are plain numbers; default units don't apply.
 
 ## A model file
 
@@ -97,6 +97,7 @@ Each formula has a kind: a time, a plain number or a condition. Kinds are checke
 | `units` | no | `{ time, length }`: defaults for bare numbers |
 | `entities` | yes | part types: `name: {}`, at least one |
 | `attributes` | no | `name: { default }`, at most 8 |
+| `variables` | no | `name: starting value` (a plain number) |
 | `sources` | yes | at least one |
 | `servers`, `conveyors`, `queues`, `transports`, `vehicles`, `lines`, `sinks`, `resources`, `schedules` | no | maps of name → object |
 | `experiment` | yes | `replications` (≥ 1), `run_length` (> 0), `seed`; optional `warmup`, `precision` |
@@ -107,7 +108,8 @@ Each formula has a kind: a time, a plain number or a condition. Kinds are checke
 
 Each object's keys are in [Model files](models.md). Beyond the keys, a model is valid only if:
 
-- **Names** are unique across sources, servers, conveyors, queues, transports, vehicles, sinks, resources and measures; part types, attributes, schedules and lines each have their own.
+- **Names** are unique across sources, servers, conveyors, queues, transports, vehicles, sinks, resources and measures; part types, schedules and lines each have their own, and attributes and variables share one.
+- **Signals** (`signals:` on sources, servers and sinks) are each awaited by at least one queue's `hold: { signal }`, and every such hold names a signal some object sends. A hold has `signal` (with optional `releases`: a whole number ≥ 1, or `all`) or `until`, not both.
 - **Connections** (conveyors, queues, transports) go from a source or server to a server or sink. An object with several outgoing connections has an `output` rule; a server with several incoming ones has an `input` rule. Rules name existing connections.
 - **Every part can reach a sink**, and every server can be reached from a source.
 - **Part types fit:** every part type that can reach a server has a process time and a route; an assembly's kit and the types that reach it match.

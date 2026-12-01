@@ -22,6 +22,9 @@ pub struct RawModel {
     /// Values each part carries: name -> `{ default: .. }`.
     #[serde(default)]
     pub attributes: OrderedMap<RawAttribute>,
+    /// Numbers the whole model shares: name -> starting value.
+    #[serde(default)]
+    pub variables: OrderedMap<Spanned<Scalar>>,
     #[serde(default)]
     pub sources: OrderedMap<RawSource>,
     #[serde(default)]
@@ -182,9 +185,11 @@ pub struct RawSource {
     /// Required with two or more outgoing conveyors.
     pub output: Option<Spanned<RawOutputRule>>,
     pub schedule: Option<Spanned<String>>,
-    /// Attribute -> formula, set on each new part.
+    /// Attribute or variable -> formula, set on each new part.
     #[serde(default)]
     pub sets: OrderedMap<Spanned<Scalar>>,
+    /// Signals sent as each part is created.
+    pub signals: Option<Spanned<RawNames>>,
     /// Cost rates: `per_part`, and `per_order` when restocking.
     pub cost: Option<RawCost>,
 }
@@ -572,9 +577,11 @@ pub struct RawServer {
     pub input: Option<Spanned<RawInputRule>>,
     /// Required with two or more outgoing conveyors.
     pub output: Option<Spanned<RawOutputRule>>,
-    /// Attribute -> formula, set on each part when its processing finishes.
+    /// Attribute or variable -> formula, set on each part when its processing finishes.
     #[serde(default)]
     pub sets: OrderedMap<Spanned<Scalar>>,
+    /// Signals sent when a part's processing finishes.
+    pub signals: Option<Spanned<RawNames>>,
     /// Cost rates per unit of capacity.
     pub cost: Option<RawCost>,
 }
@@ -644,6 +651,8 @@ pub struct RawQueue {
     pub order: Option<Spanned<RawQueueOrder>>,
     /// How long a part waits before giving up: one time, or one per part type.
     pub patience: Option<Spanned<RawPerType>>,
+    /// Keeps parts until a signal or a condition lets them go on.
+    pub hold: Option<Spanned<RawHold>>,
     /// Cost rate: `per_part_hour`, for each part waiting.
     pub cost: Option<RawCost>,
 }
@@ -722,9 +731,34 @@ impl<'de> Deserialize<'de> for RawStartsWith {
     }
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawSink {
+    /// Variable -> formula, set as each part arrives.
+    #[serde(default)]
+    pub sets: OrderedMap<Spanned<Scalar>>,
+    /// Signals sent as each part arrives.
+    pub signals: Option<Spanned<RawNames>>,
+}
+
+/// What keeps parts in a queue: `{ signal: ready }` (until a signal comes,
+/// letting go `releases` parts, all by default) or `{ until: "free > 0" }`
+/// (until a condition on the variables holds).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RawSink {}
+pub struct RawHold {
+    pub signal: Option<Spanned<String>>,
+    pub releases: Option<Spanned<RawReleases>>,
+    pub until: Option<Spanned<String>>,
+}
+
+/// How many parts a signal lets go: a number, or `all`.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum RawReleases {
+    Count(u32),
+    Word(String),
+}
 
 /// What an object costs (`cost:`), as plain numbers in one currency. Which
 /// rates apply depends on the object; the builder checks them.

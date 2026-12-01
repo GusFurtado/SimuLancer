@@ -112,6 +112,28 @@ Attributes are values each part carries, like a due date or how many times it wa
 - **Names:** attribute names use letters, digits and `_` (`-` means minus), and can't be a word formulas use (`now`, `type`, `and`, `or`, `not`, a unit or a distribution).
 - **Event log:** each value set is a `set` event (`part`, `attribute`, `value`; times in seconds), and the header lists the attributes.
 
+## Variables
+
+```yaml
+variables:
+  inside: 0          # parts between the gate and shipping
+  limit: 5           # a cap, which can be a decision
+servers:
+  door:
+    process_time: "0 s"
+    sets: { inside: "inside + 1" }
+sinks:
+  shipping: { sets: { inside: "inside - 1" } }
+```
+
+Variables are numbers the whole model shares, where attributes belong to each part: counters, flags, a limit. Arena calls them variables, Simio state variables.
+
+- **Declared once,** with a starting value (a plain number), which every replication starts from. Its starting value can be a decision on the Simulation page, like any number in the model.
+- **Changed by `sets`,** written like an attribute's: on a source (each new part), a server (when a part's processing finishes) or a sink (as each part arrives; sinks set only variables). The formula can read the part's attributes, other variables and `now`.
+- **Read by formulas** anywhere attributes are: routing conditions (`by_condition`), other `sets`, a measure's `when`, and a [held queue's](#holding-parts-hold) condition.
+- **Names** follow the attributes' rules, and a variable can't share its name with an attribute.
+- **Results:** each variable's mean over time and its highest value (`variable` rows: *mean*, *maximum*), over the measured period.
+
 ## Sources
 
 ```yaml
@@ -283,6 +305,23 @@ queues:
 
 Use a queue when the time to get from one object to the next doesn't matter, or for any line of people or store of goods. Use a conveyor when travel time and room along the way matter.
 
+### Holding parts (`hold`)
+
+A queue can keep its parts until something else lets them go, like Arena's Hold and Signal or Simio's Wait and Fire:
+
+```yaml
+queues:
+  staging:  { from: cutting, to: kitting, hold: { signal: truck_in } }              # until a signal
+  dock:     { from: kitting, to: loading, hold: { signal: truck_in, releases: 20 } }  # 20 at most per signal
+  gate:     { from: orders, to: door, hold: { until: "inside < limit" } }           # until a condition holds
+sinks:
+  trucks: { signals: truck_in }
+```
+
+- **Until a signal:** `signals:` on a source, server or sink sends one each time a part is created there, finishes there or arrives there (after its `sets`). Each signal lets go the parts waiting in the queue at that moment, `releases` of them at most (all by default), front first; parts that get on later wait for the next signal. A signal must be awaited by some queue, and a queue's signal must be sent by some object.
+- **Until a condition:** the front part waits while `until` is false. It reads only the model's variables, not `now` or random draws, since it's checked when a variable changes: `inside < limit` caps the parts in an area (CONWIP with a counter), `line_on == 1` follows a switch another object sets.
+- **Meanwhile** a held part counts as waiting in the queue: its waiting time and the queue's results include the hold, and it can give up (`patience`).
+
 ## Paced lines
 
 ```yaml
@@ -398,7 +437,10 @@ servers:
 ```yaml
 sinks:
   shipping: {}
+  scrap: { sets: { scrapped: "scrapped + 1" }, signals: refill }
 ```
+
+A sink can set [variables](#variables) and send [signals](#holding-parts-hold) as each part arrives.
 
 Every part must be able to reach a sink, and every server must be reachable from a source.
 

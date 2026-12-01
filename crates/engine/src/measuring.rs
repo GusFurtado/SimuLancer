@@ -102,6 +102,7 @@ impl<'a> Tracker<'a> {
         now: SimTime,
         entity: usize,
         attributes: &[f64],
+        variables: &[f64],
         starts: &mut Starts,
     ) {
         let at = self.index(place);
@@ -113,14 +114,14 @@ impl<'a> Tracker<'a> {
                     }
                     let started = starts[slot];
                     starts[slot] = NOT_STARTED;
-                    if self.counts_part(measure, entity, attributes, now) {
+                    if self.counts_part(measure, entity, attributes, variables, now) {
                         let seconds = (now.as_micros() - started) as f64 / 1e6;
                         self.times[measure].add(seconds);
                         self.counts[measure] += 1;
                     }
                 }
                 Hook::Count(measure) => {
-                    if self.counts_part(measure, entity, attributes, now) {
+                    if self.counts_part(measure, entity, attributes, variables, now) {
                         self.counts[measure] += 1;
                     }
                 }
@@ -134,6 +135,7 @@ impl<'a> Tracker<'a> {
         measure: usize,
         entity: usize,
         attributes: &[f64],
+        variables: &[f64],
         now: SimTime,
     ) -> bool {
         let filter: &PartFilter = match &self.spec.measures[measure].kind {
@@ -141,10 +143,9 @@ impl<'a> Tracker<'a> {
             MeasureKind::Level { .. } => return false,
         };
         (filter.types.is_empty() || filter.types.contains(&entity))
-            && filter
-                .when
-                .as_ref()
-                .is_none_or(|when| when.eval(attributes, entity, now, &mut self.rng) != 0.0)
+            && filter.when.as_ref().is_none_or(|when| {
+                when.eval(attributes, entity, now, variables, &mut self.rng) != 0.0
+            })
     }
 
     /// Starts measuring again after the warm-up. Clocks already running keep
