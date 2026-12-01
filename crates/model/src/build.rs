@@ -14,8 +14,9 @@ use simulancer_engine::spec::{
 };
 
 use crate::ThroughputPer;
+use crate::data::{DataFiles, FileArgs, frequencies, read_column};
 use crate::diagnostic::{Diagnostic, Position};
-use crate::expr::{constant, parse_time_distribution};
+use crate::expr::{constant, parse_time_distribution_with};
 use crate::formula::{self, Kind as FormulaKind, Names};
 use crate::raw::{self, RawModel, Scalar};
 use crate::units::{DefaultUnits, Dimension, convert_number, parse_quantity};
@@ -25,8 +26,12 @@ use crate::{Costs, FORMAT, Model, Outputs, PartCost, TimeCost, Words};
 /// seconds from midnight.
 type DayPeriods<'a> = Vec<(f64, f64, f64, &'a Spanned<String>)>;
 
-pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
-    let mut b = Builder::default();
+pub(crate) fn build(raw: RawModel, data: &dyn DataFiles) -> Result<Model, Vec<Diagnostic>> {
+    let mut b = Builder {
+        defaults: DefaultUnits::default(),
+        diagnostics: Vec::new(),
+        data,
+    };
 
     if raw.format.value != FORMAT {
         b.error(
@@ -498,6 +503,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
         let creates = b.creates(name, &s.creates, &types);
         let interarrival = match (&s.interarrival, &s.arrivals_per_hour) {
             _ if s.restocks.is_some() => b.restock(name, s, &raw).map(Arrivals::Restock),
+            _ if s.arrival_times.is_some() => b.arrival_times(name, s).map(Arrivals::Trace),
             (Some(gap), None) => b.distribution(gap).map(Arrivals::Interarrival),
             (None, Some(profile)) => b.arrival_profile(name, profile).map(Arrivals::Profile),
             (Some(gap), Some(_)) => {
@@ -1625,13 +1631,14 @@ enum End {
     To,
 }
 
-#[derive(Default)]
-struct Builder {
+struct Builder<'a> {
     defaults: DefaultUnits,
     diagnostics: Vec<Diagnostic>,
+    /// Reads the data files the model names (`file:`).
+    data: &'a dyn DataFiles,
 }
 
-impl Builder {
+impl Builder<'_> {
     fn error<T>(&mut self, at: &Spanned<T>, message: String) {
         self.diagnostics.push(Diagnostic {
             position: Position::from_location(&at.referenced),
@@ -2470,7 +2477,7 @@ impl Builder {
             Scalar::Number(n) => {
                 convert_number(*n, Dimension::Time, &self.defaults).and_then(constant)
             }
-            Scalar::Text(t) => parse_time_distribution(t, &self.defaults),
+            Scalar::Text(t) => parse_time_distribution_with(t, &self.defaults, self.data),
         };
         result
             .map_err(|message| self.error(at, format!("{what}{message}")))
@@ -2721,6 +2728,65 @@ impl Builder {
 
     /// A restocking source: the queue it keeps stocked, when and how much
     /// it orders, and the lead time.
+    /// Arrival times replayed from a data file (`arrival_times`), in
+    /// seconds from the start of the run, sorted.
+    fn arrival_times(
+        &mut self,
+        name: &Spanned<String>,
+        s: &raw::RawSource,
+    ) -> Option<std::sync::Arc<[f64]>> {
+        let at = s.arrival_times.as_ref()?;
+        let mut ok = true;
+        for (field, present) in [
+            (
+                "interarrival",
+                s.interarrival.as_ref().map(|v| (v.referenced, v.defined)),
+            ),
+            (
+                "arrivals_per_hour",
+                s.arrivals_per_hour
+                    .as_ref()
+                    .map(|v| (v.referenced, v.defined)),
+            ),
+            (
+                "schedule",
+                s.schedule.as_ref().map(|v| (v.referenced, v.defined)),
+            ),
+        ] {
+            if let Some((referenced, defined)) = present {
+                ok = false;
+                self.error(
+                    &Spanned { value: (), referenced, defined },
+                    format!(
+                        "source `{}` replays `arrival_times`, so it can't also have `{field}`: the file already says when parts come",
+                        name.value
+                    ),
+                );
+            }
+        }
+        let args = &at.value;
+        let scale = crate::expr::file_unit("arrival_times", args.unit.as_deref(), &self.defaults);
+        let times = scale.and_then(|scale| {
+            let mut times: Vec<f64> = read_column(self.data, &args.file, args.column.as_deref())?
+                .into_iter()
+                .map(|v| v * scale)
+                .collect();
+            times.sort_by(f64::total_cmp);
+            Ok(times)
+        });
+        match times {
+            Ok(times) if ok => Some(times.into()),
+            Ok(_) => None,
+            Err(message) => {
+                self.error(
+                    at,
+                    format!("`arrival_times` of source `{}`: {message}", name.value),
+                );
+                None
+            }
+        }
+    }
+
     fn restock(
         &mut self,
         name: &Spanned<String>,
@@ -2743,6 +2809,10 @@ impl Builder {
                     .map(|v| (v.referenced, v.defined)),
             ),
             ("group", s.group.as_ref().map(|v| (v.referenced, v.defined))),
+            (
+                "arrival_times",
+                s.arrival_times.as_ref().map(|v| (v.referenced, v.defined)),
+            ),
         ] {
             if let Some((referenced, defined)) = present {
                 self.error(
@@ -2865,6 +2935,18 @@ impl Builder {
                         format!("{what} is a whole number, `{{ min, max }}` or `discrete(1: 30%, 2: 70%)`, got `{text}`")
                     })
                     .and_then(|inner| {
+                        if let Some(args) = FileArgs::parse("discrete", inner) {
+                            let args = args?;
+                            let values = read_column(self.data, &args.file, args.column.as_deref())?;
+                            if let Some(v) = values.iter().find(|v| v.fract() != 0.0 || !ok(**v as u64)) {
+                                return Err(format!(
+                                    "the values in {what} are whole numbers from 1 to {MOST}, and {} has {v}",
+                                    args.file
+                                ));
+                            }
+                            let (values, cumulative) = frequencies(&values);
+                            return Ok((values.iter().map(|v| *v as u32).collect(), cumulative));
+                        }
                         crate::expr::discrete_items("discrete", inner, |v| {
                             v.parse::<u64>().ok().filter(|n| ok(*n)).map(|n| n as u32).ok_or_else(|| {
                                 format!("the values in {what} are whole numbers from 1 to {MOST}, got `{v}`")

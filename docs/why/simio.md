@@ -116,7 +116,7 @@ The biggest difference is where parts wait:
 
 | Simio object | SimuLancer | Notes |
 |---|---|---|
-| **Source** | Source | `interarrival`; `arrivals_per_hour` by time of day (Simio's time-varying arrival rate and rate table); `group` (entities per arrival); a mix of types (`creates: { a: 0.3, b: 0.7 }`); a `schedule`. No arrival table yet ([#96](https://github.com/GusFurtado/SimuLancer/issues/96)) |
+| **Source** | Source | `interarrival`; `arrivals_per_hour` by time of day (Simio's time-varying arrival rate and rate table); `group` (entities per arrival); a mix of types (`creates: { a: 0.3, b: 0.7 }`); a `schedule`; `arrival_times` from a data file (Simio's arrival table) |
 | **Server** | Server | `process_time` (one, or one per part type), `capacity`, `schedule` |
 | Server: input buffer | A queue in front of it | `capacity`, `order` (the ranking rule), `patience` (reneging) |
 | Server: output buffer of 0 | Built in | A finished part waits in its slot until there's room downstream; the server shows as *blocked* |

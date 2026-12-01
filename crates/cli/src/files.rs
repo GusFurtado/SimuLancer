@@ -4,7 +4,30 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use simulancer_model::{Layout, LoadError, Model, ScenarioError};
+use simulancer_model::{DataFiles, Layout, LoadError, Model, ScenarioError};
+
+/// Reads the data files a model names (`file:`), relative to a folder: the
+/// model's own.
+pub struct DirData(PathBuf);
+
+impl DirData {
+    /// For the model at `model`: its folder.
+    pub fn next_to(model: &Path) -> DirData {
+        DirData(model.parent().unwrap_or(Path::new("")).to_path_buf())
+    }
+
+    pub fn in_dir(dir: PathBuf) -> DirData {
+        DirData(dir)
+    }
+}
+
+impl DataFiles for DirData {
+    fn read(&self, path: &str) -> Result<String, String> {
+        simulancer_model::check_data_path(path)?;
+        fs::read_to_string(self.0.join(path))
+            .map_err(|e| format!("can't read the data file {path}: {e}"))
+    }
+}
 
 /// Why a file couldn't be loaded.
 #[derive(Debug)]
@@ -70,7 +93,7 @@ pub fn read(path: &Path) -> Result<String, LoadFailure> {
 pub fn load_model(path: &Path) -> Result<Model, LoadFailure> {
     let source = read(path)?;
     if !simulancer_model::is_scenario(&source) {
-        return simulancer_model::load_str(&source)
+        return simulancer_model::load_with_data(&source, &DirData::next_to(path))
             .map_err(|error| invalid(path.to_path_buf(), source, error, None));
     }
     let scenario = match simulancer_model::parse_scenario(&source) {
@@ -79,7 +102,11 @@ pub fn load_model(path: &Path) -> Result<Model, LoadFailure> {
     };
     let base_path = scenario_base(path, &scenario.base.value);
     let base_source = read(&base_path)?;
-    match simulancer_model::load_scenario(&scenario, &base_source) {
+    match simulancer_model::load_scenario_with_data(
+        &scenario,
+        &base_source,
+        &DirData::next_to(&base_path),
+    ) {
         Ok(model) => Ok(model),
         Err(ScenarioError::Scenario(error)) => {
             Err(invalid(path.to_path_buf(), source, error, None))

@@ -33,6 +33,14 @@ use simulancer_engine::spec::{
 use simulancer_engine::{NoTrace, SimTime, parallel_replications, simulate};
 use simulancer_model::Model;
 
+// The static Linux build links musl, whose allocator serializes threads, so
+// replications ran no faster in parallel (#150). mimalloc gives each thread
+// its own heap. It doesn't change results: the engine never depends on
+// addresses.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// Open-source discrete event simulation. Models are YAML files.
 #[derive(Parser)]
 #[command(version, about)]
@@ -565,6 +573,12 @@ fn describe(path: &Path, model: &Model) -> String {
                     ", checked every {}",
                     duration(t.as_secs_f64())
                 ))
+            ),
+            Arrivals::Trace(times) => format!(
+                "{} arrival times replayed from data, from {} to {} (the same in every replication)",
+                times.len(),
+                duration(times[0]),
+                duration(times[times.len() - 1])
             ),
             Arrivals::Profile(periods) => {
                 let clock = |t: f64| {

@@ -465,6 +465,10 @@ pub enum Arrivals {
     /// second), in seconds from midnight, sorted and not overlapping; the
     /// rate is zero outside them.
     Profile(Vec<(f64, f64, f64)>),
+    /// Arrival times replayed from data, in seconds from the start of the
+    /// run (warm-up included), sorted. Every replication sees the same
+    /// arrivals; there are none after the last.
+    Trace(Arc<[f64]>),
 }
 
 /// A source that orders parts to keep a queue stocked. Its *stock

@@ -4,6 +4,7 @@
 //! engine is already in standard units (seconds as `SimTime`, meters).
 
 mod build;
+mod data;
 mod diagnostic;
 mod expr;
 mod formula;
@@ -17,12 +18,16 @@ use serde::de::DeserializeOwned;
 use serde_saphyr::{MessageFormatter, UserMessageFormatter};
 use simulancer_engine::Spec;
 
+pub use data::{
+    DataFiles, NoDataFiles, check_path as check_data_path, columns as data_columns, parse_column,
+    row_count as data_rows,
+};
 pub use diagnostic::{Diagnostic, LoadError, Position};
 pub use layout::{DrawnAs, LOOKS, Layout, PlacedConveyor, PlacedObject, load_layout};
 pub use raw::{EventLog, SummaryItem};
 pub use scenario::{
-    Merged, SCENARIO_FORMAT, Scenario, ScenarioError, is_scenario, load_scenario, merge,
-    parse_scenario,
+    Merged, SCENARIO_FORMAT, Scenario, ScenarioError, is_scenario, load_scenario,
+    load_scenario_with_data, merge, parse_scenario,
 };
 pub use yaml_out::to_yaml;
 
@@ -169,8 +174,14 @@ pub enum ThroughputPer {
 
 /// Parses and validates a model from YAML source text.
 pub fn load_str(source: &str) -> Result<Model, LoadError> {
+    load_with_data(source, &NoDataFiles)
+}
+
+/// [`load_str`] for a model that may read data files (`file:`), through
+/// `data`.
+pub fn load_with_data(source: &str, data: &dyn DataFiles) -> Result<Model, LoadError> {
     let raw: raw::RawModel = parse_yaml(source)?;
-    build::build(raw).map_err(LoadError::Invalid)
+    build::build(raw, data).map_err(LoadError::Invalid)
 }
 
 /// A model file as a generic tree (maps in file order): what scenario change
