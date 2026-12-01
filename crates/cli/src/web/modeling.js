@@ -13,7 +13,7 @@ const state = {
   changes: {},       // unsaved changes: path -> value
   errors: [],        // from POST /check
   selected: null,    // { section, name } of an object or connection, or { definition }
-  tab: "model",      // "model" | "decisions" | "documentation" | "results"
+  tab: "model",      // "model" | "decisions" | "data" | "documentation" | "results"
   draft: null,       // project.yaml's { decisions, results } with unsaved edits
   exposed: null,     // the draft as checked: { decisions, results, decision_problems }
   offer: null,       // the "offer as an option" form: { decision, newLabel, optionLabel, currentLabel }
@@ -28,6 +28,7 @@ const state = {
   message: null,     // { kind: "ok" | "error", text, list?, progress? }
   saveMessage: "",
   docs: { text: "", editing: false, html: "" },  // README.md: the draft, whether it's being edited, the draft rendered
+  data: [],          // the project's data files (GET /projects/{id}/data): saved as soon as added
 };
 
 // --- change paths ---------------------------------------------------------------
@@ -183,7 +184,10 @@ function trash() {
 // --- opening a project -------------------------------------------------------------------
 
 async function openProject(id, keepMessage = false) {
-  const { ok, data } = await api("GET", `projects/${encodeURIComponent(id)}`);
+  const [{ ok, data }, files] = await Promise.all([
+    api("GET", `projects/${encodeURIComponent(id)}`),
+    api("GET", `projects/${encodeURIComponent(id)}/data`),
+  ]);
   if (!ok) return projectMissing(document.getElementById("main"), data.error || `The project ${id} can't be opened.`);
   showProjectName(data.name || id, PAGES.modeling);
   Object.assign(state, {
@@ -195,7 +199,7 @@ async function openProject(id, keepMessage = false) {
     errors: (data.errors || []).map(e => ({ change: null, message: `${e.file}${e.line ? ":" + e.line : ""}: ${e.message}` })),
     // Opening the page shows the experiment; saving or publishing keeps what was open.
     selected: keepMessage ? state.selected : { ...EXPERIMENT },
-    tab: keepMessage && ["decisions", "documentation"].includes(state.tab) ? state.tab : "model",
+    tab: keepMessage && ["decisions", "data", "documentation"].includes(state.tab) ? state.tab : "model",
     message: keepMessage ? state.message : null,
     saveMessage: "",
     draft: savedDraft(data),
@@ -207,6 +211,7 @@ async function openProject(id, keepMessage = false) {
     exposed: { decisions: data.decisions, results: data.results, decision_problems: data.decision_problems },
     offer: null,
     docs: { text: data.documentation || "", editing: false, html: data.documentation_html || "" },
+    data: files.ok ? files.data.files : [],
   });
   if (!data.tree) {
     state.message = { kind: "error", text: "This model can't be read.", list: state.errors.map(e => e.message) };
@@ -299,6 +304,7 @@ function render() {
       el("button", { class: state.tab === "model" ? "current" : null, onclick: () => { state.tab = "model"; render(); } }, "Model"),
       el("button", { id: "tab-decisions", class: state.tab === "decisions" ? "current" : null, onclick: () => { state.tab = "decisions"; render(); } },
         "Decisions", (state.exposed?.decision_problems || []).length ? el("span", { class: "badge bad", style: "margin-left: 6px" }, "!") : null),
+      el("button", { id: "tab-data", class: state.tab === "data" ? "current" : null, onclick: () => { state.tab = "data"; render(); } }, "Data"),
       el("button", { id: "tab-documentation", class: state.tab === "documentation" ? "current" : null, onclick: () => { state.tab = "documentation"; render(); } }, "Documentation"),
       state.run ? el("button", { class: state.tab === "results" ? "current" : null, onclick: () => { state.tab = "results"; render(); } }, "Results") : null),
     el("div", { id: "content" }));
@@ -315,13 +321,14 @@ function renderEditor() {
   // Before the diagram: the panel may fall back to the experiment when the selection is gone.
   renderProperties();
   const content = document.getElementById("content");
-  if (!content || !["model", "decisions", "documentation"].includes(state.tab)) return;
+  if (!content || !["model", "decisions", "data", "documentation"].includes(state.tab)) return;
   if (!state.baseTree) {
     content.replaceChildren(statusBox());
     return;
   }
   if (state.tab === "decisions") return renderDecisions(content);
   if (state.tab === "documentation") return renderDocumentation(content);
+  if (state.tab === "data") return renderData(content);
   const tree = currentTree();
   const general = state.errors.filter(e => !e.change);
   content.replaceChildren(...[
@@ -1258,11 +1265,15 @@ const DISTRIBUTIONS = {
   // One field with the whole list.
   empirical: { label: "Empirical (observed values)", params: [["values", "Observed values", "2 min, 3 min, 5 min"]], list: true },
   discrete: { label: "Discrete (values with probabilities)", params: [["values", "Value: probability, ...", "2 min: 30%, 5 min: 70%"]], list: true },
+  // A column of one of the project's data files (the Data tab).
+  file: { label: "From a data file", params: [], file: true },
 };
 
 /** "triangular(1 min, 1.5 min, 2 min)" -> { kind, values }, or null. */
 function parseDistribution(text) {
   if (typeof text !== "string") return null;
+  const file = parseFileDistribution(text);
+  if (file) return { kind: "file", values: [], file };
   const m = text.trim().match(/^([a-z]+)\((.*)\)$/);
   if (!m) return text.trim() ? { kind: "constant", values: [text.trim()] } : null;
   const d = DISTRIBUTIONS[m[1]];
@@ -1297,6 +1308,7 @@ function distField(label, path) {
   const kind = el("select", {
     id: `${id}-kind`, "aria-label": `${label}: distribution`,
     onchange: e => {
+      if (e.target.value === "file") return setChange(path, formatFileDistribution(newFileArgs("empirical")));
       const next = DISTRIBUTIONS[e.target.value];
       // Keep what carries over (by position), fill the rest with examples.
       const carry = !next.list && !d.list;
@@ -1304,7 +1316,7 @@ function distField(label, path) {
       setChange(path, formatDistribution(e.target.value, values));
     },
   }, Object.entries(DISTRIBUTIONS).map(([k, x]) => el("option", { value: k, selected: k === parsed.kind }, x.label)));
-  const inputs = d.params.map(([name, text], i) => el("label", { class: "param" }, text,
+  const inputs = d.file ? [dataFileControls(id, parsed.file, args => setChange(path, formatFileDistribution(args)), true)] : d.params.map(([name, text], i) => el("label", { class: "param" }, text,
     el("input", {
       id: `${id}-${name}`, value: parsed.values[i],
       onchange: e => {
@@ -1319,7 +1331,7 @@ function distField(label, path) {
     kind,
     el("div", { class: "params" }, ...inputs),
     el("div", { class: "hint", style: "margin: 2px 0 0" }, el("code", { id }, value)),
-    el("button", { class: "expose", id: `${id}-fit`, onclick: () => pickDataFile(label, path), title: "Pick a CSV file with observed durations: SimuLancer suggests the distributions that fit them" }, "Fit from data…"),
+    d.file ? null : el("button", { class: "expose", id: `${id}-fit`, onclick: () => pickDataFile(label, path), title: "Pick a CSV file with observed durations: SimuLancer suggests the distributions that fit them" }, "Fit from data…"),
     error ? el("div", { class: "message" }, error.message) : null);
 }
 
@@ -1399,6 +1411,156 @@ function fitDialog(label, path, name, text) {
       data.count < 30 ? ` With only ${data.count} values, several distributions may fit equally well.` : ""));
   }
   refresh();
+}
+
+// --- data files: the Data tab, and the controls that read them -------------------------
+
+/** `empirical(file: data/x.csv, column: minutes, unit: min)` -> { draw, file, column, unit }, or null. */
+function parseFileDistribution(text) {
+  const m = String(text).trim().match(/^(empirical|discrete)\(\s*(file:.*)\)$/);
+  if (!m) return null;
+  const args = { draw: m[1], file: "", column: null, unit: null };
+  for (const part of m[2].split(",")) {
+    const [key, ...rest] = part.split(":");
+    const value = rest.join(":").trim();
+    if (!["file", "column", "unit"].includes(key.trim())) return null;
+    args[key.trim()] = value;
+  }
+  return args;
+}
+
+function formatFileDistribution({ draw = "empirical", file, column, unit }) {
+  return `${draw}(file: ${file}${column ? `, column: ${column}` : ""}${unit ? `, unit: ${unit}` : ""})`;
+}
+
+/** A first choice of file, column and unit: the first data file, its last column. */
+function newFileArgs(draw) {
+  const f = state.data[0];
+  const units = currentTree().units?.time;
+  return {
+    draw,
+    file: f ? f.path : "data/times.csv",
+    column: f && f.columns.length > 1 ? f.columns[f.columns.length - 1] : null,
+    unit: FIT_UNITS.some(([u]) => u === units) ? units : "min",
+  };
+}
+
+/** Which data file, which of its columns, and their unit (and, for a distribution,
+ *  how to draw from the values). `args` is { file, column, unit, draw? }. */
+function dataFileControls(id, args, onchange, withDraw = false) {
+  const files = state.data;
+  const set = (key, value) => {
+    const next = { ...args, [key]: value };
+    // Another file: its last column, if it has several (the first is often a name or a date).
+    if (key === "file") {
+      const columns = files.find(f => f.path === value)?.columns || [];
+      next.column = columns.length > 1 ? columns[columns.length - 1] : null;
+    }
+    onchange(next);
+  };
+  const chosen = files.find(f => f.path === args.file);
+  const columns = chosen ? chosen.columns : [];
+  const select = (key, label, options, value) => el("label", { class: "param" }, label,
+    el("select", { id: `${id}-${key}`, onchange: e => set(key, e.target.value || null) },
+      ...options.map(([v, text]) => el("option", { value: v, selected: v === (value ?? "") || null }, text))));
+  const fileOptions = files.map(f => [f.path, f.name]);
+  if (!chosen) fileOptions.unshift([args.file, `${args.file} (not in the project)`]);
+  const columnOptions = columns.length > 1 || args.column
+    ? [...(args.column && !columns.includes(args.column) ? [[args.column, `${args.column} (not in the file)`]] : []), ...columns.map(c => [c, c])]
+    : [["", "the only column"]];
+  return el("div", { class: "params" },
+    select("file", "File", fileOptions, args.file),
+    select("column", "Column", columnOptions, args.column),
+    select("unit", "The values are in", FIT_UNITS.map(([u, words]) => [u, words]), args.unit),
+    withDraw ? select("draw", "Draw", [["empirical", "Between values"], ["discrete", "Only these values"]], args.draw) : null,
+    files.length ? null : el("p", { class: "hint" }, "Add the file on the Data tab first."));
+}
+
+/** Where the model reads each data file: path -> ["desk: process time", ...]. */
+function dataUsers(tree) {
+  const users = {};
+  const add = (file, where) => (users[file] ||= []).push(where.split(".").slice(1).join(": ").replaceAll("_", " "));
+  (function walk(value, path) {
+    if (typeof value === "string") {
+      const f = parseFileDistribution(value);
+      if (f) add(f.file, path);
+      const group = value.match(/^discrete\(\s*file:\s*([^,)]+)/);
+      if (group && !f) add(group[1].trim(), path);
+    } else if (value && typeof value === "object") {
+      for (const [k, v] of Object.entries(value)) {
+        if (k === "arrival_times" && v?.file) add(v.file, `${path}.arrival times`);
+        else walk(v, path ? `${path}.${k}` : k);
+      }
+    }
+  })(tree, "");
+  return users;
+}
+
+function renderData(content) {
+  const users = dataUsers(currentTree());
+  const kb = bytes => bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB`;
+  const card = f => {
+    const used = users[f.path] || [];
+    return el("div", { class: "card data-file", id: `data-${f.name}` },
+      el("div", { class: "row data-head" },
+        el("div", {},
+          el("h3", { class: "card-title" }, f.name),
+          el("p", { class: "hint" }, `${f.rows.toLocaleString("en")} rows · ${f.columns.length === 1 ? "one column" : `columns ${f.columns.join(", ")}`} · ${kb(f.bytes)}`)),
+        el("div", { class: "row" },
+          el("button", { onclick: () => addDataFile(f.name), title: `Upload a new ${f.name} in its place` }, "Replace…"),
+          el("button", {
+            class: "link danger", disabled: used.length || null, onclick: () => removeDataFile(f),
+            title: used.length ? "The model reads it: change what uses it first" : `Remove ${f.name} from the project`,
+          }, "Remove"))),
+      el("p", {}, used.length
+        ? el("span", {}, "Read by ", ...used.flatMap((u, i) => [i ? ", " : "", el("b", {}, u)]), ".")
+        : el("span", { class: "hint" }, "Not read by the model yet: pick ", el("b", {}, "From a data file"), " for a time, or ",
+          el("b", {}, "At the times in a data file"), say(" for how parts arrive at a source."))),
+      el("pre", { class: "data-preview" }, f.preview.join("\n") + (f.rows > f.preview.length - 1 ? "\n…" : "")));
+  };
+  content.replaceChildren(actionsBar(), statusBox(),
+    el("div", { class: "row data-bar" },
+      el("p", { class: "hint" }, "CSV files the model reads: observed times, group sizes, arrival times. A file is saved with the project as soon as it's added, and every run keeps a copy of the files it read."),
+      el("button", { class: "primary", id: "data-add", onclick: () => addDataFile() }, "Add a CSV file…")),
+    state.data.length
+      ? el("div", { class: "stack" }, ...state.data.map(card))
+      : el("div", { class: "card doc-empty", id: "data-empty" },
+        el("p", {}, "No data files yet. Add one to use observed values as they are, instead of a fitted distribution, or to replay arrivals as they happened."),
+        el("p", { class: "hint" }, "One value per row, in a column with a name in the first row. Separated by commas, semicolons or tabs; a decimal comma is fine with semicolons.")));
+}
+
+/** Uploads a file through the system's file dialog, as `name` if given (to replace one). */
+function addDataFile(name = null) {
+  const input = el("input", { type: "file", accept: ".csv,.tsv,.txt,text/csv,text/plain", style: "display: none" });
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    input.remove();
+    if (!file) return;
+    const { ok, data } = await api("POST", `projects/${encodeURIComponent(state.project)}/data`, { name: name || file.name, text: await file.text() });
+    await dataSaved(ok, data, ok ? `${data.saved.message}: saved as a new version.` : null);
+  });
+  document.body.append(input);
+  input.click();
+}
+
+async function removeDataFile(f) {
+  if (!confirm(`Remove ${f.name} from the project? Earlier versions and runs keep their copy.`)) return;
+  const { ok, data } = await api("DELETE", `projects/${encodeURIComponent(state.project)}/data/${encodeURIComponent(f.name)}`);
+  await dataSaved(ok, data, ok ? `${data.saved.message}.` : null);
+}
+
+/** After adding or removing a file: the new list, and the history with its version. */
+async function dataSaved(ok, data, text) {
+  if (ok) {
+    state.data = data.files;
+    const { data: detail } = await api("GET", `projects/${encodeURIComponent(state.project)}`);
+    if (detail?.history) state.detail.history = detail.history;
+    state.message = { kind: "ok", text };
+    scheduleCheck();
+  } else {
+    state.message = { kind: "error", text: data?.error || "The file couldn't be saved." };
+  }
+  render();
 }
 
 function panel(tree) {
@@ -1519,15 +1681,21 @@ function attributesSection(kind, node, sets) {
 function arrivalsField(tree, p) {
   const profile = getAt(tree, `${p}.arrivals_per_hour`);
   const restocks = getAt(tree, `${p}.restocks`);
-  const current = restocks ? "restock" : profile ? "profile" : "steady";
+  const replay = getAt(tree, `${p}.arrival_times`);
+  const current = restocks ? "restock" : replay ? "replay" : profile ? "profile" : "steady";
   const RESTOCK_FIELDS = ["restocks", "reorder_point", "order", "order_up_to", "lead_time", "review_every"];
   const mode = el("div", { class: "field" },
     el("label", { for: "f-arrivals-mode" }, say("How parts arrive")),
     el("select", {
       id: "f-arrivals-mode",
       onchange: e => batch(() => {
-        for (const f of ["interarrival", "arrivals_per_hour", "group", ...RESTOCK_FIELDS]) setChange(`${p}.${f}`, null);
-        if (e.target.value === "profile") {
+        for (const f of ["interarrival", "arrivals_per_hour", "arrival_times", "group", ...RESTOCK_FIELDS]) setChange(`${p}.${f}`, null);
+        if (e.target.value === "replay") {
+          // The file says when parts come, so the source has no shifts of its own.
+          const { file, column, unit } = newFileArgs();
+          setChange(`${p}.arrival_times`, column ? { file, column, unit } : { file, unit });
+          setChange(`${p}.schedule`, null);
+        } else if (e.target.value === "profile") {
           setChange(`${p}.arrivals_per_hour`, { "08:00-12:00": 60, "12:00-17:00": 40 });
         } else if (e.target.value === "restock") {
           const queue = Object.keys(tree.queues || {})[0] || "";
@@ -1542,8 +1710,19 @@ function arrivalsField(tree, p) {
     },
     el("option", { value: "steady", selected: current === "steady" ? true : null }, "Steadily: a time between arrivals"),
     el("option", { value: "profile", selected: current === "profile" ? true : null }, "By time of day: arrivals per hour"),
-    el("option", { value: "restock", selected: current === "restock" ? true : null }, "When ordered: to keep a queue stocked")));
+    el("option", { value: "restock", selected: current === "restock" ? true : null }, "When ordered: to keep a queue stocked"),
+    el("option", { value: "replay", selected: current === "replay" ? true : null }, "At the times in a data file")));
   if (current === "restock") return el("div", {}, mode, restockFields(tree, p));
+  if (current === "replay") {
+    const path = `${p}.arrival_times`;
+    const error = errorFor(path);
+    return el("div", {}, mode,
+      el("div", { class: `field dist${isChanged(path) ? " changed" : ""}${error ? " error" : ""}` },
+        el("label", {}, "Arrival times"),
+        dataFileControls("f-arrival-times", replay, ({ file, column, unit }) => setChange(path, column ? { file, column, unit } : { file, unit })),
+        el("div", { class: "hint" }, say("Times from the start of the run (00:00 of the first day). Every replication sees the same arrivals, and none come after the last time in the file. A part that can't get on delays the next.")),
+        error ? el("div", { class: "message" }, error.message) : null));
+  }
   if (!profile) return el("div", {}, mode, distField("Time between arrivals", `${p}.interarrival`));
   const path = `${p}.arrivals_per_hour`;
   const rows = Object.entries(profile);

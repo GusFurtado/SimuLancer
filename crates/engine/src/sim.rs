@@ -141,6 +141,8 @@ struct SourceState {
     off_shift: bool,
     /// Bumped at each shift end, to cancel the pending arrival.
     arrival_generation: u64,
+    /// Replayed arrivals (`Arrivals::Trace`): the next one's index.
+    trace_next: usize,
     created: u64,
     /// Created over the whole run (not reset after the warm-up): restocking
     /// counts it in the stock position.
@@ -557,6 +559,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                 held: VecDeque::new(),
                 off_shift: false,
                 arrival_generation: 0,
+                trace_next: 0,
                 created: 0,
                 created_total: 0,
                 lost: 0,
@@ -1194,7 +1197,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                 self.events
                     .schedule(self.now, Event::Arrival { source, generation });
             }
-            Arrivals::Profile(_) => self.schedule_arrival(source),
+            Arrivals::Profile(_) | Arrivals::Trace(_) => self.schedule_arrival(source),
             // Deliveries that waited for the shift come now.
             Arrivals::Restock(_) => {
                 while let Some(parts) = self.sources[source].pending.pop_front() {
@@ -1211,6 +1214,16 @@ impl<'a, O: Observer> Sim<'a, O> {
         let at = match &self.spec.sources[source].arrivals {
             Arrivals::Restock(_) => return, // orders bring parts, not a clock
             Arrivals::Interarrival(d) => self.now + duration(self.sources[source].rng.sample(d)),
+            // The next time in the data; one that went by while the source
+            // was blocked comes at once, so none is lost.
+            Arrivals::Trace(times) => {
+                let s = &mut self.sources[source];
+                let Some(&t) = times.get(s.trace_next) else {
+                    return;
+                };
+                s.trace_next += 1;
+                duration(t).max(self.now)
+            }
             Arrivals::Profile(periods) => {
                 // Thinning: candidates at the highest rate, each kept with
                 // probability rate(t) / highest rate.

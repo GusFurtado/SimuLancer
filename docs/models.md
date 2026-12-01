@@ -72,6 +72,17 @@ Parameters can be named (`mean: 10 min`) or given in order.
 - **`discrete(...)`** draws only the values it lists. Give each a percentage (they must add up to 100%) or a plain weight (`2 min: 3, 5 min: 7`); values without probabilities are equally likely, so `discrete(...)` of observed values replays them as they are, repeats included.
 - **`simulancer fit data.csv --column minutes`** suggests a distribution for a column of observed durations: it fits exponential, uniform, triangular, lognormal, gamma and Weibull, ranks them by how far each is from the data (the Kolmogorov-Smirnov distance), and prints each as the expression to paste. `--empirical` prints the values as `empirical(...)` instead. See [Command line](cli.md#fit).
 - **On the Modeling page**, every time distribution has **Fit from data…**: pick a CSV file, choose the column and the unit its values are in, and the same ranking appears; **Use** puts a distribution (or the values as they are, up to 1,000 of them) in the model. The file isn't kept: only the expression goes into the model.
+- **A column of a data file:** `empirical` and `discrete` can read their values from a CSV file instead of listing them, so long series stay out of the model:
+
+  ```yaml
+  process_time: "empirical(file: data/service.csv, column: minutes, unit: min)"
+  ```
+
+  - `file` is a path relative to the model file (in a project, to the project folder), inside it: `data/service.csv`, not `../service.csv`. CSV, TSV or plain text, separated by commas, semicolons or tabs, with a decimal comma when the separator isn't a comma. A first row that isn't numbers is the header.
+  - `column` is a header name or a position (`2`); a file with one column doesn't need it. Blank cells are skipped. Up to a million values.
+  - `unit` is the unit of the file's numbers (`s`, `min`, `h`, `d`); without it, the model's `units.time`.
+  - `discrete(file: ...)` draws only the values in the file, each as often as it appears there. For a count (`group`), the values must be whole numbers: `group: "discrete(file: data/truck_loads.csv)"`.
+  - On the Modeling page, data files are on the **Data** tab, and every time distribution offers **From a data file**. A project keeps its data files in its `data/` folder; each is saved as a version as soon as it's added, and every run keeps a copy of the files it read, so its results can always be traced to the data.
 
 Which to use: a fitted distribution smooths the data and can draw values a little outside what was observed, which suits most process times. `empirical` keeps the shape of the data when no distribution fits. `discrete` suits values that only come in steps, like a fixed set of recipes.
 
@@ -134,6 +145,16 @@ sources:
   ```
 
   Arrivals are random (a Poisson process) at each period's rate, the same every day, and none outside the periods. A period can run past midnight (`"22:00-02:00"`). With a `schedule` too, the source only creates parts while both say so (e.g. the rate by time of day, on weekdays only).
+- **Arrival times from a data file:** instead of `interarrival`, `arrival_times` replays the arrivals that happened, from a column of times:
+
+  ```yaml
+  sources:
+    door:
+      creates: customer
+      arrival_times: { file: data/arrivals_2026_11_03.csv, column: minute, unit: min }
+  ```
+
+  The times count from the start of the run (00:00 of the first day, warm-up included), in any order; two equal times are two arrivals at once. Every replication sees the same arrivals, so the confidence intervals cover only the model's other randomness (process times, routing...), and the report says so. None arrive after the last time in the file. A part that can't get on (`when_blocked: wait`) delays the next arrival until it does, as with `interarrival`. A source that replays times has no `schedule` or `arrivals_per_hour`: the file already says when parts come. `file`, `column` and `unit` work as for [a distribution from a data file](#using-observed-data).
 - **A mix of types:** each arrival's type is drawn with the given shares, which must add up to 1.
 - **Arrivals in groups:** `group: 20` (or `group: { min: 20, max: 30 }`, each size equally likely, or `group: "discrete(10: 20%, 20: 80%)"`) makes each arrival bring that many parts at once, like a truck of pallets. They get on in order; once one has to wait, the rest wait behind it, and the next arrival time starts when the last has got on. With `when_blocked: drop`, each part that finds no room is lost. All of a group arrive at the same instant, so a queue with room for one takes one of them before the next object takes anything.
 - **`when_blocked`:** what happens when the outgoing conveyor is full.

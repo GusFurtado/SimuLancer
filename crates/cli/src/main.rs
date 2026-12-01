@@ -560,6 +560,12 @@ fn describe(path: &Path, model: &Model) -> String {
                     duration(t.as_secs_f64())
                 ))
             ),
+            Arrivals::Trace(times) => format!(
+                "{} arrival times replayed from data, from {} to {} (the same in every replication)",
+                times.len(),
+                duration(times[0]),
+                duration(times[times.len() - 1])
+            ),
             Arrivals::Profile(periods) => {
                 let clock = |t: f64| {
                     format!(

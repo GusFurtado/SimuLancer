@@ -131,3 +131,65 @@ fn profile_errors() {
     );
     assert!(errors("when_blocked: wait").contains("needs `interarrival`"));
 }
+
+/// Data files kept in memory, by path.
+struct Files(&'static [(&'static str, &'static str)]);
+
+impl simulancer_model::DataFiles for Files {
+    fn read(&self, path: &str) -> Result<String, String> {
+        self.0
+            .iter()
+            .find(|(p, _)| *p == path)
+            .map(|(_, text)| text.to_string())
+            .ok_or_else(|| format!("no data file `{path}`"))
+    }
+}
+
+#[test]
+fn replayed_arrivals_come_at_the_times_in_the_file() {
+    // Unsorted, with two at once and one after the end of the run (28 d).
+    let files = Files(&[("data/times.csv", "hour\n5\n1.5\n1.5\n30\n700\n")]);
+    let yaml = model(r#"arrival_times: { file: data/times.csv, unit: h }"#, "");
+    let spec = simulancer_model::load_with_data(&yaml, &files)
+        .unwrap()
+        .spec;
+    // The same arrivals in every replication.
+    let hours = arrival_hours(&spec);
+    let once = [1.5, 1.5, 5.0, 30.0];
+    assert_eq!(hours.len(), 5 * once.len());
+    for chunk in hours.chunks(once.len()) {
+        assert_eq!(chunk, once);
+    }
+}
+
+#[test]
+fn replayed_arrivals_held_up_by_a_full_line_come_late_not_lost() {
+    // A slow machine (1 h a part) with room for one more in front: the part
+    // at 0.2 h waits at the door, so the one due at 0.3 h only arrives once
+    // that one got on, when the machine finished the first, at 1 h.
+    let files = Files(&[("t.csv", "0\n0.1\n0.2\n0.3\n")]);
+    let yaml = r#"
+format: simulancer/0.1
+name: held
+entities:
+  part: {}
+sources:
+  door: { creates: part, arrival_times: { file: t.csv, unit: h }, when_blocked: wait }
+servers:
+  machine: { process_time: "1 h" }
+queues:
+  q: { from: door, to: machine, capacity: 1 }
+  out: { from: machine, to: done }
+sinks:
+  done: {}
+experiment:
+  replications: 1
+  run_length: "1 d"
+  seed: 1
+"#;
+    let spec = simulancer_model::load_with_data(yaml, &files).unwrap().spec;
+    let mut seen = Arrivals::default();
+    simulate(&spec, 1, &mut seen);
+    let hours: Vec<f64> = seen.0.iter().map(|t| t.as_secs_f64() / 3600.0).collect();
+    assert_eq!(hours, [0.0, 0.1, 0.2, 1.0]);
+}
