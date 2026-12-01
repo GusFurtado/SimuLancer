@@ -1,0 +1,20 @@
+# Visual layout for kanban-line.yaml (meters, Y up). Short shafts on the
+# near side, long ones on the far side; each length's orders come in from
+# the outside to its picking station. Every connection is a queue, drawn
+# straight between its objects.
+model: kanban-line.yaml
+units: m
+
+objects:
+  bars_short: { position: [0, 0, -5], model: dock }
+  bars_long:  { position: [0, 0, 5], model: dock }
+  saw_short:  { position: [7, 0, -5], model: machine }
+  saw_long:   { position: [7, 0, 5], model: machine }
+  lathe:      { position: [15, 0, 0], model: lathe }
+  grinder:    { position: [23, 0, 0], model: machine }
+  pick_short: { position: [32, 0, -6], model: workstation }
+  pick_long:  { position: [32, 0, 6], model: workstation }
+  short_orders: { position: [32, 0, -12], model: generic }
+  long_orders:  { position: [32, 0, 12], model: generic }
+  pack:       { position: [40, 0, 0], model: workstation }
+  customers:  { position: [48, 0, 0], model: dock }

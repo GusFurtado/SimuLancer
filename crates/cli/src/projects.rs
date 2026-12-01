@@ -539,6 +539,7 @@ pub const TEMPLATES: &[Template] = &[
     template!("bank-branch"),
     template!("warehouse"),
     template!("bike-assembly"),
+    template!("kanban-line"),
     template!("conveyor-line"),
     template!("two-cells"),
 ];

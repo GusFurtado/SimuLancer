@@ -129,7 +129,7 @@ The biggest difference is where parts wait:
 | **Separator** (make copies) | `splits_into` | Each finished part becomes N parts of another type |
 | **Sink** | Sink | Throughput and time in system per sink, and per part type |
 | **Resource** | Resource | `capacity`, `schedule`; its `order` says which waiting servers get units first |
-| Resource seized in one object and released in another | `takes` and `gives_back` | A part keeps units between two servers: pallets, beds, CONWIP cards |
+| Resource seized in one object and released in another | `takes` and `gives_back` | A part keeps units between two servers: pallets, beds, kanban and CONWIP cards ([Kanban line template](../guides/templates.md)) |
 | **Worker** | A resource drawn as people | The animation shows them walking to the server, but in the model resources don't move and walking takes no time. Workers that carry parts: not yet |
 | **Vehicle** | Vehicles and transports | A fleet with `count`, `speed`, `load_time`, `unload_time` and a `home`; on-demand, one part per trip, with distances per transport. No fixed routes, schedules or failures for vehicles yet |
 

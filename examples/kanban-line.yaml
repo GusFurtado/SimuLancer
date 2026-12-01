@@ -1,0 +1,101 @@
+# Kanban line: shafts in two lengths are made to stock. A shaft is cut only
+# when it has a kanban card of its length, and the card comes back to the saw
+# when a customer's order takes a shaft off the shelf and it's packed. So the
+# cards cap the shafts of each length on the floor and on the shelf
+# together, and the saws replace what customers take, no more.
+#
+#                                                                   short_orders
+#                                                                         v
+#   bars_short ─> saw_short ─┐                     ┌─ short_shelf ─> pick_short ─┐
+#                            ├─> lathe ─> grinder ─┤                             ├─> pack ─> customers
+#   bars_long ──> saw_long ──┘                     └─ long_shelf ──> pick_long ──┘   (cards back)
+#                                                                         ^
+#                                                                    long_orders
+#
+# Kanban with the model's own tools:
+# - the cards are resources the shafts carry: a saw `takes` one, `pack`
+#   `gives_back` it (see "Resources parts carry" in the docs);
+# - `takes` belongs to a server, not to a part type, so each length has its
+#   own saw and its own cards;
+# - an order is filled from the shelf by an assembly of the order and a shaft
+#   (`assembles`), so it waits only when its shelf is empty.
+# Bar stock is always there: the sources keep a bar ready at each saw, so only
+# the cards decide when a shaft is started.
+
+format: simulancer/0.1
+name: kanban-line
+description: Shafts in two lengths made to stock, each cut only when a kanban card of its length is free.
+
+entities:
+  short: {}
+  long: {}
+  short_order: {}
+  long_order: {}
+  shipment: {}                             # an order with its shaft
+
+resources:
+  short_cards: { capacity: 10 }            # kanban cards for short shafts
+  long_cards: { capacity: 7 }              # and for long ones
+
+sources:
+  bars_short: { creates: short, interarrival: "0 s" }   # a bar always ready at the saw
+  bars_long: { creates: long, interarrival: "0 s" }
+  short_orders: { creates: short_order, interarrival: "exponential(10 min)" }   # 6 an hour, one shaft each
+  long_orders: { creates: long_order, interarrival: "exponential(15 min)" }     # 4 an hour
+
+servers:
+  saw_short:
+    process_time: "triangular(2 min, 3 min, 4 min)"
+    takes: { short_cards: 1 }              # starts a shaft only with a free card, which the shaft keeps
+  saw_long:
+    process_time: "triangular(2 min, 3 min, 4 min)"
+    takes: { long_cards: 1 }
+  lathe:                                   # the bottleneck, 90% busy
+    process_time: { short: "lognormal(4.8 min, 1.5 min)", long: "lognormal(6.3 min, 2 min)" }
+    input: { rule: first_come }
+  grinder:
+    process_time: "triangular(3 min, 4 min, 5 min)"
+    output: { rule: by_type, routes: { short: short_shelf, long: long_shelf } }
+  pick_short:
+    assembles: { short_order: 1, short: 1 }   # an order and a shaft from the shelf
+    makes: shipment
+    keeps_clock_of: short_order            # lead time counts from the order
+    process_time: "1 min"
+    input: { rule: first_come }
+  pick_long:
+    assembles: { long_order: 1, long: 1 }
+    makes: shipment
+    keeps_clock_of: long_order
+    process_time: "1 min"
+    input: { rule: first_come }
+  pack:
+    process_time: "triangular(30 s, 1 min, 2 min)"
+    input: { rule: first_come }
+    gives_back: [short_cards, long_cards]  # the card goes back to its saw
+
+queues:
+  short_bars: { from: bars_short, to: saw_short, capacity: 1 }
+  long_bars: { from: bars_long, to: saw_long, capacity: 1 }
+  short_to_lathe: { from: saw_short, to: lathe }
+  long_to_lathe: { from: saw_long, to: lathe }
+  to_grinder: { from: lathe, to: grinder }
+  short_shelf: { from: grinder, to: pick_short }    # the supermarkets: no capacity needed,
+  long_shelf: { from: grinder, to: pick_long }      # the cards cap them
+  short_backlog: { from: short_orders, to: pick_short, target_wait: "1 min" }
+  long_backlog: { from: long_orders, to: pick_long, target_wait: "1 min" }
+  short_to_pack: { from: pick_short, to: pack }
+  long_to_pack: { from: pick_long, to: pack }
+  to_customers: { from: pack, to: customers }
+
+sinks:
+  customers: {}
+
+measures:
+  on_the_floor: { level: [saw_short, saw_long, short_to_lathe, long_to_lathe, lathe, to_grinder, grinder] }
+  on_the_shelves: { level: [short_shelf, long_shelf] }
+
+experiment:
+  replications: 400
+  warmup: "7 d"
+  run_length: "28 d"
+  seed: 20261201
