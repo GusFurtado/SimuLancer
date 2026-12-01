@@ -984,6 +984,7 @@ The user's concern: the pages could fill up as features are added one by one, th
 - **The panel on the right can be hidden** with a button among the diagram's own, to give the diagram the width; the browser remembers it. While hidden, a click in the diagram only selects and a double click opens the panel; picking a definition opens it too, since its editor has nowhere else to show. On a narrow screen the panel sits under the diagram and is always there.
 - **One control per concept:** periods of the day, formulas, durations and distributions are edited with the same control wherever they appear.
 - **YAML first is fine:** a feature can exist only in the model file until the UI needs it (`expect:` is edited in YAML only). Saving from the Modeling page must keep what it can't edit.
+- **Documentation is a link away:** a **?** at the right end of the top bar of every page (and of the projects page) opens the documentation site in a new tab. The binary doesn't carry a copy of the site, so on an intranet without internet the link doesn't open; bundling the built site into the binary is the way out if that becomes a need.
 - **A new region is decided on purpose:** a new icon in the activity bar, a new tab or a new page gets its own section here saying why no existing region fits. The activity bar stays at five icons at most.
 - **Every feature issue says where it goes** in the UI before it's implemented, and the pull request shows a screenshot of it.
 
