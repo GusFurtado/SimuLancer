@@ -36,5 +36,8 @@ experiment:
     assert!((sink.value_added.mean() - 120.0).abs() < 1e-6);
     assert!((sink.other_processing.mean() - 60.0).abs() < 1e-6);
     assert!((sink.travel.mean() - 40.0).abs() < 1e-6);
-    assert!((sink.time_in_system.mean() - 220.0).abs() < 1e-6, "no waiting");
+    assert!(
+        (sink.time_in_system.mean() - 220.0).abs() < 1e-6,
+        "no waiting"
+    );
 }
