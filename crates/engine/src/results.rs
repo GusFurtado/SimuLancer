@@ -217,18 +217,37 @@ impl Tally {
 /// Durations in log-scale bins, for percentiles in bounded memory: each bin
 /// is 1% wider than the one before, from 1 ms, so a percentile is within
 /// about 0.5% of the exact value. Zero (no wait at all) is counted exactly.
+///
+/// The bin edges are computed with multiplications only, and a percentile is
+/// a bin's geometric middle by `sqrt`: IEEE 754 rounds those exactly, so the
+/// results are the same bits on every platform. The platform's `ln` and
+/// `powf` are not: macOS's `powf` gave a different last bit than glibc's.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Histogram {
     zeros: u64,
-    /// Bin i holds values in [FIRST × RATIO^i, FIRST × RATIO^(i+1)); values
-    /// under FIRST go to bin 0. Grows as needed.
+    /// Bin i holds values in [EDGES[i], EDGES[i + 1]); values under the
+    /// first edge go to bin 0, values past the last to the last bin.
+    /// Grows as needed.
     bins: Vec<u64>,
     count: u64,
 }
 
+/// The bins' lower edges: 1 ms × 1.01^i, by repeated multiplication. 3,500
+/// bins reach past 10^12 s, far beyond any run.
+static EDGES: std::sync::LazyLock<Vec<f64>> = std::sync::LazyLock::new(|| {
+    let mut edges = Vec::with_capacity(Histogram::BINS + 1);
+    let mut edge = Histogram::FIRST;
+    for _ in 0..=Histogram::BINS {
+        edges.push(edge);
+        edge *= Histogram::RATIO;
+    }
+    edges
+});
+
 impl Histogram {
     const FIRST: f64 = 1e-3;
     const RATIO: f64 = 1.01;
+    const BINS: usize = 3500;
 
     pub fn add(&mut self, seconds: f64) {
         self.count += 1;
@@ -236,9 +255,9 @@ impl Histogram {
             self.zeros += 1;
             return;
         }
-        let i = ((seconds / Self::FIRST).ln() / Self::RATIO.ln())
-            .floor()
-            .max(0.0) as usize;
+        let i = EDGES[..Self::BINS]
+            .partition_point(|&edge| edge <= seconds)
+            .saturating_sub(1);
         if i >= self.bins.len() {
             self.bins.resize(i + 1, 0);
         }
@@ -260,7 +279,7 @@ impl Histogram {
             seen += n;
             if seen >= rank {
                 // The bin's geometric middle.
-                return Self::FIRST * Self::RATIO.powf(i as f64 + 0.5);
+                return (EDGES[i] * EDGES[i + 1]).sqrt();
             }
         }
         unreachable!("rank is at most count")
@@ -336,6 +355,30 @@ mod tests {
             let got = h.quantile(q);
             assert!((got / exact - 1.0).abs() < 0.006, "q {q}: {got} vs {exact}");
         }
+    }
+
+    /// The edges are 1 ms × 1.01^i to within rounding, and values on an
+    /// edge, under the first or past the last land in the right bin.
+    #[test]
+    fn histogram_edges_and_extremes() {
+        for i in [0, 1, 100, 1000, Histogram::BINS] {
+            let exact = Histogram::FIRST * Histogram::RATIO.powi(i as i32);
+            assert!((EDGES[i] / exact - 1.0).abs() < 1e-12, "edge {i}");
+        }
+        let mut h = Histogram::default();
+        h.add(EDGES[700]);
+        assert_eq!(
+            h.bins.len(),
+            701,
+            "a value on an edge is in the bin above it"
+        );
+        let mut h = Histogram::default();
+        h.add(1e-6);
+        assert_eq!(h.bins, [1]);
+        assert_eq!(h.quantile(1.0), (EDGES[0] * EDGES[1]).sqrt());
+        let mut h = Histogram::default();
+        h.add(1e20);
+        assert_eq!(h.bins.len(), Histogram::BINS);
     }
 
     #[test]
