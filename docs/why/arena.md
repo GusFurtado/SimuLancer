@@ -77,7 +77,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 ## What you give up
 
 - **3D.** Arena animates in 3D; SimuLancer in 2D.
-- **Logic modules** (Hold, Signal, Search, Match) and **global variables**. SimuLancer's logic is attributes, formulas and routing rules; models that coordinate entities through signals don't fit yet. Pull production doesn't need them: kanban and CONWIP cards are resources the parts carry, as in the [Kanban line template](../guides/templates.md). Whether to add an escape hatch for such logic is open ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
+- **Some logic modules** (Search, Match, Pickup, Dropoff) and Arena's **SIMAN blocks**. Hold and Signal have a counterpart (a queue's `hold`, an object's `signals`), and so do global variables (`variables`), but there's no scripting language: the model language grows a step at a time as real models need it ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)). Pull production needs none of it: kanban and CONWIP cards are resources the parts carry, as in the [Kanban line template](../guides/templates.md).
 - **Most custom statistics** (Record, Statistic): a model can [measure](../models.md#measures-measures) the time between two points, parts through an object and parts in some objects together, by part type or condition, but not any expression it records.
 - **Costs split by value-added and non-value-added time.** The times themselves are there (`value_added: true` on a server; see below), and so are costs: rates per hour on resources and servers, per part and per hour of waiting (see [Costs](../guides/costs.md)).
 - **Reading and writing files** during a run.
@@ -97,7 +97,7 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 | Entity | Part (`parts: { one: customer, many: customers }` renames them for people) |
 | Entity type / picture | Part type (`entities`), with how it's drawn in the layout |
 | Attribute | Attribute (`attributes`, at most 8 per model, numbers or times) |
-| Variable | No global variables; see [the gaps](#what-you-give-up) |
+| Variable | Variable (`variables`), changed by `sets` and read by formulas and held queues; reported as its mean over time and its highest value |
 | Replication length, warm-up, number of replications | `experiment: run_length, warmup, replications` |
 | Base time units | Every time carries its unit; `units: { time: min }` sets a default |
 | Stream numbers | Streams named after objects, so a change to one object doesn't shift another's random numbers |
@@ -106,7 +106,7 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 
 | Arena module | SimuLancer | Notes |
 |---|---|---|
-| **Create** | Source | `interarrival`, a schedule, `arrivals_per_hour` by time of day, `group` (entities per arrival), a mix of types (`creates: { a: 0.3, b: 0.7 }`) |
+| **Create** | Source | `interarrival`, a schedule, `arrivals_per_hour` by time of day, `arrival_times` replayed from a data file, `group` (entities per arrival), a mix of types (`creates: { a: 0.3, b: 0.7 }`) |
 | **Process** (Delay) | Server | `process_time`, `capacity` |
 | **Process** (Seize Delay Release) | Server with `needs` | The units are held while processing and released at the end; the server waits for all of them at once |
 | **Process** (Seize ... Release across modules) | `takes` and `gives_back` | A part keeps units between two servers: pallets, beds, kanban and CONWIP cards ([Kanban line template](../guides/templates.md)) |
@@ -115,7 +115,7 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 | **Batch** (permanent) | Assembly (`assembles`, `makes`) | A kit of given types becomes one new part |
 | **Batch** (temporary) + **Separate** (split) | `batch` | Processed together, then leave one by one |
 | **Separate** (duplicate) | `splits_into` | One part becomes N parts of another type |
-| **Assign** | `sets` on a source or server | Attributes only |
+| **Assign** | `sets` on a source, server or sink | Attributes and variables; a sink sets variables only |
 | **Record** | Built-in results, and the model's [measures](../models.md#measures-measures) | `{ from, to }` for the time between two points (Record's time interval), `{ count }` for a counter |
 | **Dispose** | Sink | Throughput and time in system per sink, and per part type |
 
@@ -137,9 +137,11 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 | Conveyor (accumulating) | Conveyor | Length, speed and spacing; parts queue at the end |
 | Conveyor (non-accumulating) | Conveyor with `type: non_accumulating` | The whole belt stops while the part at its end can't leave |
 | Transporter | Vehicles and transports | A fleet with count, speed, load and unload times; distances per transport |
-| Hold, Signal, Match, Search, Pickup, Dropoff | Not yet | Some cases fit an assembly (Match) or a resource carried by parts (Hold until a card is free, as in the [Kanban line template](../guides/templates.md)) |
-| Expression, Variable | Formulas on attributes | No global state |
-| ReadWrite | Not yet | Inputs come from the model file and the API |
+| **Hold** (wait for signal, scan for condition) | A queue's `hold: { signal: … }` or `hold: { until: "…" }` | The condition reads variables; see [Holding parts](../models.md#holding-parts-hold) |
+| **Signal** | `signals:` on a source, server or sink | Sent for each part; `releases` on the hold is Signal's limit |
+| Match, Search, Pickup, Dropoff | Not yet | Some cases fit an assembly (Match) or a resource carried by parts, as in the [Kanban line template](../guides/templates.md) |
+| Expression, Variable | Formulas on attributes and variables | |
+| ReadWrite | Partly | A model reads columns of CSV files kept with the project (`empirical(file: ...)`, `discrete(file: ...)`, `arrival_times`); it doesn't write files during a run, and results come out as files after it |
 
 ### Results
 

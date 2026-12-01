@@ -500,6 +500,13 @@
   .fit-dialog .fit-controls select { display: block; margin-top: 2px; }
   .fit-dialog .fit-table td, .fit-dialog .fit-table th { padding: 7px 10px; }
   .fit-dialog .fit-actions { justify-content: flex-end; margin-top: 12px; }
+  /* The Data tab: one card per data file, with its first lines as they are. */
+  .data-bar { justify-content: space-between; align-items: center; gap: 16px; margin: 14px 0; }
+  .data-bar .hint { margin: 0; max-width: 62ch; }
+  .data-head { justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .data-head .hint { margin: 0; }
+  .data-bar > button, .data-head > .row, .data-head > .row > button { flex: 0 0 auto; }
+  .data-preview { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--page); box-shadow: 0 0 0 1px var(--ring); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; }
   .fit-dialog .fit-actions button { flex: 0 0 auto; }
   label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); margin: 0 0 12px; cursor: pointer; }
   label.check input { width: auto; box-shadow: none; }

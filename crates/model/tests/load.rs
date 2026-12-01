@@ -834,7 +834,10 @@ fn attributes_load_with_their_kinds_and_defaults() {
         ("rework", false, 0.0)
     );
     assert_eq!(model.spec.sources[0].sets.len(), 1);
-    assert_eq!(model.spec.servers[0].sets[0].0, 1);
+    assert_eq!(
+        model.spec.servers[0].sets[0].0,
+        simulancer_engine::spec::SetTarget::Attribute(1)
+    );
 }
 
 #[test]
@@ -1293,4 +1296,199 @@ fn costs_take_only_their_objects_rates() {
         "per_order",
         "source `arrivals` has no `per_order` cost: its `cost` takes `per_part`",
     );
+}
+
+#[test]
+fn variables_signals_and_holds_are_checked() {
+    let base = replace(
+        MINIMAL,
+        "sinks:\n  done: {}",
+        "sinks:\n  done: { sets: { finished: \"finished + 1\" }, signals: ready }",
+    );
+    let base = replace(&base, "entities:", "variables:\n  finished: 0\nentities:");
+    // A queue that holds for the signal makes it valid.
+    let held = replace(
+        &replace(
+            &base,
+            "conveyors:\n  c_in:  { from: arrivals, to: machine, length: \"2 m\", speed: \"1 m/s\", spacing: \"0.5 m\" }\n",
+            "queues:\n  c_in: { from: arrivals, to: machine, hold: { signal: ready, releases: 1 } }\nconveyors:\n",
+        ),
+        "",
+        "",
+    );
+    let model = load_str(&held).unwrap();
+    assert_eq!(model.spec.variables[0].name, "finished");
+    assert_eq!(model.spec.signals, ["ready"]);
+    assert_eq!(model.spec.sinks[0].signals, [0]);
+
+    // A signal no queue holds for.
+    assert_one_error(
+        &base,
+        "signals: ready",
+        "no queue holds for the signal `ready`",
+    );
+    // A hold for a signal nobody sends, or with no signal and no condition.
+    let held_for = |hold: &str| replace(&held, "hold: { signal: ready, releases: 1 }", hold);
+    let found = errors(&held_for("hold: { signal: later }"));
+    assert!(
+        found
+            .iter()
+            .any(|(_, m)| m.contains("no object sends the signal `later`")),
+        "{found:?}"
+    );
+    let found = errors(&held_for("hold: { releases: 2 }"));
+    assert!(
+        found.iter().any(|(_, m)| m.contains("give one of them")),
+        "{found:?}"
+    );
+    // A condition reads variables only, without the clock.
+    let until = |c: &str| {
+        replace(
+            &replace(
+                &held,
+                "hold: { signal: ready, releases: 1 }",
+                &format!("hold: {{ until: \"{c}\" }}"),
+            ),
+            ", signals: ready",
+            "",
+        )
+    };
+    assert!(load_str(&until("finished < 10")).is_ok());
+    assert_one_error(&until("now < 10 h"), "hold:", "`now` and random draws");
+    assert_one_error(
+        &until("left < 10"),
+        "hold:",
+        "isn't an attribute or a variable",
+    );
+    // A sink sets variables only; a variable can't take an attribute's name.
+    let with_attribute = replace(
+        &held,
+        "variables:",
+        "attributes:\n  due: { default: 0 }\nvariables:",
+    );
+    assert_one_error(
+        &replace(
+            &with_attribute,
+            "{ finished: \"finished + 1\" }",
+            "{ due: 1 }",
+        ),
+        "sets:",
+        "sets only variables",
+    );
+    let found = errors(&replace(&with_attribute, "  finished: 0", "  due: 0"));
+    assert!(
+        found
+            .iter()
+            .any(|(_, m)| m.contains("already an attribute")),
+        "{found:?}"
+    );
+}
+
+/// Data files kept in memory, by path.
+struct Files(&'static [(&'static str, &'static str)]);
+
+impl simulancer_model::DataFiles for Files {
+    fn read(&self, path: &str) -> Result<String, String> {
+        self.0
+            .iter()
+            .find(|(p, _)| *p == path)
+            .map(|(_, text)| text.to_string())
+            .ok_or_else(|| format!("no data file `{path}`"))
+    }
+}
+
+const FILES: Files = Files(&[
+    (
+        "data/service.csv",
+        "clerk;minutes\nana;1,5\nbia;\nana;2\nbia;1,5\n",
+    ),
+    ("data/groups.txt", "1\n2\n2\n3\n"),
+    ("data/arrivals.csv", "minute\n7\n0.5\n2\n"),
+]);
+
+fn with_files(source: &str) -> Result<simulancer_model::Model, Vec<String>> {
+    simulancer_model::load_with_data(source, &FILES)
+        .map_err(|e| e.diagnostics().iter().map(|d| d.message.clone()).collect())
+}
+
+#[test]
+fn distributions_read_a_column_of_a_data_file() {
+    let process = |p: &str| {
+        replace(
+            MINIMAL,
+            "process_time: \"50 s\"",
+            &format!("process_time: \"{p}\""),
+        )
+    };
+    let model = with_files(&process(
+        "empirical(file: data/service.csv, column: minutes, unit: min)",
+    ))
+    .unwrap();
+    match &model.spec.servers[0].process_time.get(0) {
+        Distribution::Empirical { points } => assert_eq!(&points[..], [90.0, 90.0, 120.0]),
+        other => panic!("{other:?}"),
+    }
+    // Values as frequent as they are in the file; the model's time unit
+    // when there's no `unit`.
+    let model = with_files(&format!(
+        "units: {{ time: s }}\n{}",
+        process("discrete(file: data/service.csv, column: 2)")
+    ))
+    .unwrap();
+    match &model.spec.servers[0].process_time.get(0) {
+        Distribution::Discrete { values, cumulative } => {
+            assert_eq!(&values[..], [1.5, 2.0]);
+            assert_eq!(cumulative[0], 2.0 / 3.0);
+        }
+        other => panic!("{other:?}"),
+    }
+    let error = |p: &str| with_files(&process(p)).unwrap_err().join("\n");
+    assert!(
+        error("empirical(file: data/service.csv, unit: s)").contains("pick one with `column:`")
+    );
+    assert!(error("empirical(file: data/service.csv, column: 2)").contains("like `unit: min`"));
+    assert!(
+        error("empirical(file: data/none.csv, unit: s)").contains("no data file `data/none.csv`")
+    );
+    assert!(error("empirical(file: /etc/x.csv)").contains("relative to the model"));
+    assert!(
+        error("empirical(file: data/service.csv, column: minutes, unit: parsecs)")
+            .contains("parsecs")
+    );
+    // A model given as text alone can't read files.
+    let only_text = load_str(&process(
+        "empirical(file: data/service.csv, column: 2, unit: s)",
+    ));
+    assert!(format!("{only_text:?}").contains("not for a model given as text"));
+}
+
+#[test]
+fn group_sizes_and_arrival_times_from_data_files() {
+    let source = replace(
+        MINIMAL,
+        "    interarrival: \"exponential(1 min)\"",
+        "    arrival_times: { file: data/arrivals.csv, unit: min }\n    group: \"discrete(file: data/groups.txt)\"",
+    );
+    let model = with_files(&source).unwrap();
+    let s = &model.spec.sources[0];
+    match &s.arrivals {
+        Arrivals::Trace(times) => assert_eq!(&times[..], [30.0, 120.0, 420.0]),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(s.group.as_ref().map(|c| c.mean()), Some(2.0));
+
+    let both = replace(
+        &source,
+        "    group:",
+        "    interarrival: \"1 min\"\n    group:",
+    );
+    let errors = with_files(&both).unwrap_err();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].contains("can't also have `interarrival`"),
+        "{errors:?}"
+    );
+    let not_whole = replace(&source, "data/groups.txt", "data/service.csv, column: 2");
+    let errors = with_files(&not_whole).unwrap_err();
+    assert!(errors[0].contains("whole numbers"), "{errors:?}");
 }

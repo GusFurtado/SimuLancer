@@ -27,11 +27,19 @@ use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand};
 use simulancer_engine::spec::{
-    Arrivals, BinaryOp, CapacityProfile, Changeover, Count, Distribution, Expr, InputRule, Node,
-    OrderQuantity, PerType, QueueOrder, Routing, ServerKind, Spec,
+    Arrivals, BinaryOp, CapacityProfile, Changeover, Count, Distribution, Expr, Hold, InputRule,
+    Node, OrderQuantity, PerType, QueueOrder, Routing, ServerKind, SetTarget, Spec,
 };
 use simulancer_engine::{NoTrace, SimTime, parallel_replications, simulate};
 use simulancer_model::Model;
+
+// The static Linux build links musl, whose allocator serializes threads, so
+// replications ran no faster in parallel (#150). mimalloc gives each thread
+// its own heap. It doesn't change results: the engine never depends on
+// addresses.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 /// Open-source discrete event simulation. Models are YAML files.
 #[derive(Parser)]
@@ -522,6 +530,12 @@ fn describe(path: &Path, model: &Model) -> String {
     let spec = &model.spec;
     let mut out = format!("ok: {} ({})\n", path.display(), model.name);
 
+    if !spec.variables.is_empty() {
+        out += "\nvariables\n";
+        for v in &spec.variables {
+            out += &format!("  {:<12} starts at {}\n", v.name, v.initial);
+        }
+    }
     if !spec.attributes.is_empty() {
         out += "\nattributes\n";
         for a in &spec.attributes {
@@ -559,6 +573,12 @@ fn describe(path: &Path, model: &Model) -> String {
                     ", checked every {}",
                     duration(t.as_secs_f64())
                 ))
+            ),
+            Arrivals::Trace(times) => format!(
+                "{} arrival times replayed from data, from {} to {} (the same in every replication)",
+                times.len(),
+                duration(times[0]),
+                duration(times[times.len() - 1])
             ),
             Arrivals::Profile(periods) => {
                 let clock = |t: f64| {
@@ -600,6 +620,7 @@ fn describe(path: &Path, model: &Model) -> String {
             );
         }
         out += &sets_text(spec, &s.sets, "on each new part");
+        out += &signals_text(spec, &s.signals, "on each new part");
     }
     out += "\nservers\n";
     for s in &spec.servers {
@@ -710,6 +731,7 @@ fn describe(path: &Path, model: &Model) -> String {
             }
         }
         out += &sets_text(spec, &s.sets, "when a part is done");
+        out += &signals_text(spec, &s.signals, "when a part is done");
         for f in &s.failures {
             out += &format!(
                 "  {:<12}   fails ({}) after {}, down for {}\n",
@@ -806,6 +828,24 @@ fn describe(path: &Path, model: &Model) -> String {
                     per_type(spec, patience)
                 );
             }
+            match &c.hold {
+                None => {}
+                Some(Hold::Signal { signal, releases }) => {
+                    out += &format!(
+                        "  {:<12}   holds parts until {} (each lets {} go)\n",
+                        "",
+                        spec.signals[*signal],
+                        releases.map_or("all waiting".to_string(), |n| format!("up to {n}"))
+                    );
+                }
+                Some(Hold::Condition(condition)) => {
+                    out += &format!(
+                        "  {:<12}   holds parts until {}\n",
+                        "",
+                        formula(spec, condition)
+                    );
+                }
+            }
         }
     }
     let transports: Vec<_> = spec
@@ -869,6 +909,18 @@ fn describe(path: &Path, model: &Model) -> String {
             model.words.many,
             duration(c.transit_time())
         );
+    }
+    if spec
+        .sinks
+        .iter()
+        .any(|s| !s.sets.is_empty() || !s.signals.is_empty())
+    {
+        out += "\nsinks\n";
+        for s in &spec.sinks {
+            out += &format!("  {}\n", s.name);
+            out += &sets_text(spec, &s.sets, "as each part arrives");
+            out += &signals_text(spec, &s.signals, "as each part arrives");
+        }
     }
     let e = &spec.experiment;
     out += &format!(
@@ -1040,16 +1092,22 @@ fn node_name(spec: &Spec, node: Node) -> &str {
 }
 
 /// One line per attribute a source or server sets.
-fn sets_text(spec: &Spec, sets: &[(usize, Expr)], when: &str) -> String {
+fn sets_text(spec: &Spec, sets: &[(SetTarget, Expr)], when: &str) -> String {
     sets.iter()
-        .map(|(a, f)| {
-            format!(
-                "  {:<12}   sets {} = {} {when}\n",
-                "",
-                spec.attributes[*a].name,
-                formula(spec, f)
-            )
+        .map(|(target, f)| {
+            let name = match *target {
+                SetTarget::Attribute(a) => &spec.attributes[a].name,
+                SetTarget::Variable(v) => &spec.variables[v].name,
+            };
+            format!("  {:<12}   sets {name} = {} {when}\n", "", formula(spec, f))
         })
+        .collect()
+}
+
+fn signals_text(spec: &Spec, signals: &[usize], when: &str) -> String {
+    signals
+        .iter()
+        .map(|&s| format!("  {:<12}   signals {} {when}\n", "", spec.signals[s]))
         .collect()
 }
 
@@ -1059,6 +1117,7 @@ fn formula(spec: &Spec, f: &Expr) -> String {
         Expr::Value(v) => v.to_string(),
         Expr::Seconds(s) => duration(*s),
         Expr::Attribute(a) => spec.attributes[*a].name.clone(),
+        Expr::Variable(v) => spec.variables[*v].name.clone(),
         Expr::Now => "now".into(),
         Expr::Draw { distribution, time } => {
             let value = |v: f64| if *time { duration(v) } else { v.to_string() };

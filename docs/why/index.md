@@ -138,8 +138,8 @@ Be clear about what you give up:
 | Too much hidden in the GUI | The text file is the source of truth. The web app, drawing included, edits it, so nothing lives only in the GUI. | done |
 | Implicit default behavior | Tie-breaking, blocking and failure rules are documented; routing and merging rules are required whenever there's a choice. | done |
 | Too many overlapping features | One way to express each thing. | done |
-| Abstraction leaks, weak programming | A deliberately small model language, plus the API for anything beyond it; a scripting escape hatch is an open question. | partial |
-| Hard to model non-standard systems | Lines, cells, stores and service systems: failures, part types, shared resources, shifts, batches, assembly and splitting, restocking, vehicles, paced lines, attributes, priorities, conditional routing and customers who give up. Several of them are checked against exact results. Conveyors accumulate or not (the whole belt stops). Still missing: a scripting escape hatch. See [Model files](../models.md). | partial |
+| Abstraction leaks, weak programming | A deliberately small model language that grows as real models need it: attributes, variables, formulas, signals and held queues, plus the API for anything beyond it. No scripting language, on purpose ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)). | partial |
+| Hard to model non-standard systems | Lines, cells, stores and service systems: failures, part types, shared resources, shifts, batches, assembly and splitting, restocking, vehicles, paced lines, attributes, priorities, conditional routing and customers who give up. Several of them are checked against exact results. Conveyors accumulate or not (the whole belt stops). Variables, signals and queues that hold parts until a signal or a condition cover Arena's Assign, Hold and Signal. No scripting language. See [Model files](../models.md). | partial |
 
 ## 6. Data integration
 
@@ -154,7 +154,7 @@ Be clear about what you give up:
 |---|---|---|
 | Clumsy data input | Models are YAML (easy to generate) and scenarios are change sets sent through the API. No database connectors yet. | partial |
 | Rigid output formats | A JSON summary, long-format CSV, a JSON Lines event log and a self-contained HTML report. See [Results](../results.md). | done |
-| Weak input modeling | Nine distributions, including Weibull, gamma, empirical (from observed values) and discrete, and arrival rates by time of day. `simulancer fit` suggests a distribution for a column of observed times. The Modeling page fits a CSV file too (**Fit from data…**). No trace-driven arrivals or data files read by the model yet. | partial |
+| Weak input modeling | Nine distributions, including Weibull, gamma, empirical (from observed values) and discrete, and arrival rates by time of day. `simulancer fit` suggests a distribution for a column of observed times. The Modeling page fits a CSV file too (**Fit from data…**). `empirical` and `discrete` can read a column of a data file kept with the project, and a source can replay the arrival times in one. No correlated inputs or input uncertainty yet. | partial |
 | Disconnected from modern data tools | Replication values and the event log come in Parquet as well as CSV and JSON, so pandas, R, DuckDB or Power BI read them directly. No Python package yet. | partial |
 
 ## 7. Statistics and methodology
