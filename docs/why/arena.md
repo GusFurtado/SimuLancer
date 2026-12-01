@@ -34,7 +34,7 @@ A typical team: three engineers who build models, and fifteen managers and analy
 | Item | Arena | SimuLancer |
 |---|---|---|
 | Licenses for 3 modelers | 45,000 to 180,000 (3 seats × 5,000 to 20,000 × 3 years) | 0 |
-| Optimizer (OptQuest) | In the quote, per seat | 0 (**Try every value**; no search over several decisions) |
+| Optimizer (OptQuest) | In the quote, per seat | 0 (**Try every value**, and the best combination of two decisions; no search over more) |
 | People who only use the results | Reports and slides from the modelers, or more seats | 0: a browser, on the [Simulation page](../scenarios.md#decisions-on-the-simulation-page) |
 | Computers | 3 Windows workstations, about 4,500 to 9,000 | One small server or VM for everyone, about 0 to 2,000 (or an existing one) |
 | Training | Courses from Rockwell or partners, about 1,500 per person | The docs, the [tutorial](../tutorial.md) and the templates |
@@ -70,7 +70,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 | Statistics left to the modeler | Every result has its interval; every run checks the warm-up and the number of replications; comparisons use common random numbers and say in words what changed |
 | Output Analyzer, Process Analyzer | `compare` and the Simulation page |
 | Input Analyzer | `simulancer fit`, and *Fit from data…* on the Modeling page |
-| OptQuest | **Try every value**, for one decision at a time |
+| OptQuest | **Try every value** for one decision, and **Find the best combination** of two |
 | Result files for Arena's reports | JSON, CSV and Parquet, open in a spreadsheet, pandas, R or DuckDB |
 | Tests by hand | Expected results in the model, checked by `simulancer test` in CI |
 
@@ -151,7 +151,7 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 | Half-widths | Every result has its 95% interval, as in Arena's replication reports |
 | Output Analyzer, Process Analyzer | Scenarios and paired comparisons on common random numbers, in the CLI (`compare`) and on the Simulation page |
 | Input Analyzer | `simulancer fit` and *Fit from data…* on the Modeling page: fits the usual distributions to a column of data and ranks them (Kolmogorov-Smirnov), or uses the data as they are with `empirical(...)`. See [Using observed data](../models.md#using-observed-data) |
-| OptQuest | **Try every value** on the Simulation page runs every value of one decision (up to 12) and says which does best. See [Decisions on the Simulation page](../scenarios.md#decisions-on-the-simulation-page). No search over several decisions at once |
+| OptQuest | **Try every value** on the Simulation page runs every value of one decision (up to 12) and says which does best; **Find the best combination of two…** runs every combination of two decisions and selects the best with Kim and Nelson's procedure, adding replications only where needed. See [Decisions on the Simulation page](../scenarios.md#decisions-on-the-simulation-page). No search over three decisions or more |
 
 
 ## Moving a model over

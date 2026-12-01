@@ -55,3 +55,15 @@ With two scenarios or more, the question changes from "is this better than now?"
 Bonferroni is conservative: with many alternatives, the intervals get wide, and the page will more often say "could be as good". That's the honest answer with few replications. A table of 12 values, each run 30 times, rarely separates neighbors that differ by less than the noise.
 
 The **Try every value** link next to a decision builds this kind of comparison in one click: every option of a choice, or every value of a number from its minimum to its maximum (whole numbers when the limits are, or five evenly spaced values), up to 12.
+
+## Finding the best combination of two decisions
+
+**Find the best combination of two…**, under the decisions, tries every combination of two decisions' values (a full factorial, thinned evenly to at most 13 combinations with the current one) and finds the best on one key result. It doesn't stop at one round of replications. It uses **Kim and Nelson's procedure** (KN, 2001), which adds replications only where they're needed:
+
+1. Every combination runs the model's replications (*n₀*), on common random numbers.
+2. From those, the variance of each pair's difference sets how far apart their means must be before the worse is dropped. The gap narrows as replications are added, and it's wider with more combinations and a smaller difference that matters.
+3. Combinations still in the running get twice the replications, the others none, and step 2 repeats. It stops when one is left, or when every pair has had all the replications it could need: then the best mean wins.
+
+The page asks for the **smallest difference that matters**, as a percentage of the best mean at the first stage (2% by default). If one combination is better than every other by at least that much, KN finds it with at least 95% probability. If several are closer than that, it returns one of them, which is as good as the best for practical purposes. A stage checks only at its end, which can drop combinations later than KN would, never sooner, so the guarantee holds. Each stage is an ordinary comparison, and the last one is shown with its ranking.
+
+Kim, S.-H. and Nelson, B. L. (2001), *A fully sequential procedure for indifference-zone selection in simulation*, ACM TOMACS 11(3), 251–273.

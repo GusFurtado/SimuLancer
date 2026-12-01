@@ -32,7 +32,7 @@ use simulancer_model::{Diagnostic, Layout, Model, ScenarioError};
 use tower_http::compression::CompressionLayer;
 
 use crate::compare::compare_pair;
-use crate::decisions::{self, Exposed, Target};
+use crate::decisions::{self, Better, Exposed, Target};
 use crate::fit;
 use crate::markdown;
 use crate::measures::{self, Measure};
@@ -329,6 +329,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(list_comparisons).post(start_comparison),
         )
         .route("/api/v1/comparisons/{id}", get(get_comparison))
+        .route("/api/v1/select", post(select_step))
         .route("/api/v1/runs", get(list_runs).post(start_run))
         .route("/api/v1/runs/{id}", get(get_run).delete(delete_run))
         .route("/api/v1/runs/{id}/files/{name}", get(get_run_file))
@@ -2337,6 +2338,164 @@ async fn get_comparison(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SelectRequest {
+    /// A finished comparison: this stage's runs.
+    comparison: String,
+    /// The key result to find the best of, by its label.
+    result: String,
+    /// The alternatives still in the running, by name ("Current setup" for
+    /// the current one); all of the comparison's when absent.
+    candidates: Option<Vec<String>>,
+    /// The first stage's replications, and how many alternatives started.
+    first: usize,
+    alternatives: usize,
+    /// The smallest difference that matters, in the result's unit; or
+    /// `share`, a share of the best mean at this stage (for the first stage,
+    /// whose answer says the difference to use from then on).
+    difference: Option<f64>,
+    share: Option<f64>,
+}
+
+/// Most replications a selection may ask for.
+const SELECT_LIMIT: u32 = 2000;
+
+/// One stage of selecting the best alternative (Kim and Nelson's procedure,
+/// see `kn.rs`): which are still in the running after a comparison, and how
+/// many replications the next stage needs. The page runs the stages as
+/// ordinary comparisons.
+async fn select_step(
+    State(state): State<Arc<AppState>>,
+    Json(request): Json<SelectRequest>,
+) -> Response {
+    let Some(comparison) = state
+        .comparisons
+        .lock()
+        .expect("comparisons lock")
+        .iter()
+        .find(|c| c.id == request.comparison)
+        .cloned()
+    else {
+        return error(
+            StatusCode::NOT_FOUND,
+            format!("no comparison `{}`", request.comparison),
+        );
+    };
+    let Some(spec) = comparison
+        .exposed
+        .results
+        .iter()
+        .find(|r| r.label == request.result)
+    else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            format!("this version has no key result `{}`", request.result),
+        );
+    };
+    let sign = match spec.better {
+        Better::Higher => 1.0,
+        Better::Lower => -1.0,
+        Better::Neither => {
+            return error(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "`{}` has no better direction (higher or lower), so there's no best",
+                    spec.label
+                ),
+            );
+        }
+    };
+    let names: Vec<String> = comparison.items.iter().map(|i| i.name.clone()).collect();
+    let values: Vec<Vec<f64>> = {
+        let jobs = state.jobs.lock().expect("jobs lock");
+        let mut values = Vec::new();
+        for item in &comparison.items {
+            let Some(measures) = jobs
+                .iter()
+                .find(|j| j.id == item.run)
+                .and_then(|j| j.measures.clone())
+            else {
+                return error(
+                    StatusCode::CONFLICT,
+                    "the comparison isn't finished: select once every run is done",
+                );
+            };
+            values.push(
+                measures
+                    .iter()
+                    .find(|m| m.object == spec.object && m.name == spec.measure)
+                    .map(|m| m.values.clone())
+                    .unwrap_or_default(),
+            );
+        }
+        values
+    };
+    let candidates: Vec<usize> = match &request.candidates {
+        None => (0..names.len()).collect(),
+        Some(list) => {
+            let mut out = Vec::new();
+            for name in list {
+                match names.iter().position(|n| n == name) {
+                    Some(i) => out.push(i),
+                    None => {
+                        return error(
+                            StatusCode::BAD_REQUEST,
+                            format!("the comparison has no alternative `{name}`"),
+                        );
+                    }
+                }
+            }
+            out
+        }
+    };
+    let r = candidates
+        .iter()
+        .map(|&i| values[i].len())
+        .min()
+        .unwrap_or(0);
+    let delta = match (request.difference, request.share) {
+        (Some(d), None) => d,
+        (None, Some(share)) if share > 0.0 => {
+            let best = candidates
+                .iter()
+                .map(|&i| sign * values[i][..r].iter().sum::<f64>() / r.max(1) as f64)
+                .fold(f64::NEG_INFINITY, f64::max);
+            share * best.abs()
+        }
+        _ => {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "give the smallest difference that matters: `difference`, or `share` of the best",
+            );
+        }
+    };
+    let setup = crate::kn::Setup {
+        n0: request.first,
+        k0: request.alternatives,
+        sign,
+        delta,
+        alpha: 0.05,
+        limit: SELECT_LIMIT,
+    };
+    match crate::kn::step(&values, &candidates, setup) {
+        Ok(step) => {
+            let mean = |i: usize| values[i][..r].iter().sum::<f64>() / r as f64;
+            Json(json!({
+                "survivors": step.survivors.iter().map(|&i| json!({ "name": names[i], "mean": mean(i) })).collect::<Vec<_>>(),
+                "next": step.next,
+                "replications": r,
+                "most": step.most,
+                "difference": delta,
+                "limited": step.next.is_none() && step.survivors.len() > 1,
+                "unit": spec.unit.file_name(),
+            }))
+            .into_response()
+        }
+        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2727,6 +2886,90 @@ mod tests {
         let (_, reused) = call(&app, "POST", "/api/v1/comparisons", Some(request)).await;
         assert_ne!(reused["id"], json!(id));
         assert_eq!(reused["current"]["run"], started["current"]["run"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Selecting the best (KN) runs in stages of ordinary comparisons: each
+    /// step says what's still in the running and how many replications next.
+    #[tokio::test]
+    async fn selects_the_best_in_stages() {
+        let (app, root) = app("select");
+        let scenarios: Vec<Value> = [6, 12, 24]
+            .iter()
+            .map(|b| json!({ "name": format!("Buffer {b}"), "decisions": { "buffer": b } }))
+            .collect();
+        let mut alive: Vec<String> = std::iter::once("Current setup".to_string())
+            .chain((0..3).map(|i| scenarios[i]["name"].as_str().unwrap().to_string()))
+            .collect();
+        let (mut replications, mut difference): (Option<u64>, Option<f64>) = (None, None);
+        let mut stages = 0;
+        let last = loop {
+            stages += 1;
+            let mut request = json!({
+                "project": "conveyor-line",
+                "scenarios": scenarios.iter().filter(|s| alive.contains(&s["name"].as_str().unwrap().to_string())).collect::<Vec<_>>(),
+            });
+            if let Some(r) = replications {
+                request["replications"] = json!(r);
+            }
+            let (status, started) = call(&app, "POST", "/api/v1/comparisons", Some(request)).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+            for run in std::iter::once(&started["current"]["run"]).chain(
+                started["scenarios"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|s| &s["run"]),
+            ) {
+                wait_for(&app, run.as_str().unwrap()).await;
+            }
+            let mut step = json!({
+                "comparison": started["id"], "result": "Parts shipped per hour",
+                "first": 30, "alternatives": 4, "candidates": alive,
+            });
+            match difference {
+                None => step["share"] = json!(0.01),
+                Some(d) => step["difference"] = json!(d),
+            }
+            let (status, step) = call(&app, "POST", "/api/v1/select", Some(step)).await;
+            assert_eq!(status, StatusCode::OK, "{step}");
+            difference = step["difference"].as_f64();
+            alive = step["survivors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["name"].as_str().unwrap().to_string())
+                .collect();
+            match step["next"].as_u64() {
+                Some(n) => {
+                    assert!(n > step["replications"].as_u64().unwrap());
+                    replications = Some(n);
+                }
+                None => break step,
+            }
+            assert!(stages < 10, "stages keep doubling up to the most needed");
+        };
+        assert!(difference.unwrap() > 0.0);
+        assert!(!alive.is_empty());
+        // A short buffer starves the mill: it's never the best.
+        assert!(
+            !alive.contains(&"Current setup".to_string()) || last["limited"] == true,
+            "{last}"
+        );
+
+        // A result without a direction has no best; an unknown one is an error.
+        let (_, c) = call(&app, "GET", "/api/v1/comparisons", None).await;
+        let id = c["comparisons"][0]["id"].clone();
+        for (result, status) in [("Nothing", StatusCode::BAD_REQUEST)] {
+            let (got, _) = call(
+                &app,
+                "POST",
+                "/api/v1/select",
+                Some(json!({ "comparison": id, "result": result, "first": 30, "alternatives": 4, "share": 0.01 })),
+            )
+            .await;
+            assert_eq!(got, status);
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

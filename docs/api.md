@@ -340,6 +340,24 @@ Suggests a distribution for observed durations, as `simulancer fit` does; the Mo
 - `empirical`: the values as `empirical(...)`, or `null` above `empirical_max` values.
 - `422` when the column isn't numbers (the message names the row) or has fewer than two values; `400` for an unknown unit.
 
+### `POST /api/v1/select`
+
+One stage of selecting the best alternative of a finished comparison on one key result, with Kim and Nelson's procedure ([Finding the best combination](methods/comparisons.md#finding-the-best-combination-of-two-decisions)). It's stateless: the caller runs each stage as an ordinary comparison and passes what the first stage fixed.
+
+```json
+{ "comparison": "c1", "result": "Parts shipped per hour", "first": 30, "alternatives": 12,
+  "candidates": ["Current setup", "Buffer 24 m"], "share": 0.02 }
+```
+
+- `first` is the first stage's replications, and `alternatives` is how many alternatives started. Both stay the same in every stage.
+- `candidates` are the alternatives still in the running, by name. Without it, the stage uses all of the comparison's alternatives.
+- The smallest difference that matters is either `difference`, in the result's unit, or `share`, a share of the best mean. Use `share` for the first stage; its answer gives the `difference` to pass from then on.
+
+The answer is `{ "survivors": [{ "name", "mean" }], "next": 60, "replications": 30, "most": 214, "difference": 1.17, "limited": false, "unit": "parts/h" }`.
+- `survivors` are listed best mean first.
+- `next` is the replications the next stage needs. When it's `null`, the selection is over and the first survivor is the best.
+- `limited` is true when several survivors are left because the 2,000-replication cap was reached.
+
 ### `GET /api/v1/runs/{id}/files/{name}`
 
 | `name` | Contents |

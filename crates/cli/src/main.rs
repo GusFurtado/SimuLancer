@@ -4,6 +4,7 @@ mod decisions;
 mod expect;
 mod files;
 mod fit;
+mod kn;
 mod markdown;
 mod measures;
 mod observed;

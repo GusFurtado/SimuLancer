@@ -10,6 +10,8 @@ const state = {
   selected: new Set(),
   editing: null,      // null, or { id (null for new), name, decisions }
   comparison: null,   // GET /comparisons/{id}
+  finding: null,      // the "Find the best combination" form: { a, b, result, share }
+  selection: null,    // its outcome: { result, best, tied, stages, most, difference, unit }
   details: null,      // { run, name }: a run whose report/animation is open
   view: "report",
   message: null,
@@ -27,7 +29,7 @@ async function openProject(id, version = "latest") {
   }
   showProjectName(data.name || id, PAGES.simulation);
   stopAnimation();
-  Object.assign(state, { project: id, detail: data, editing: null, details: null, message: null, comparison: null });
+  Object.assign(state, { project: id, detail: data, editing: null, details: null, message: null, comparison: null, finding: null, selection: null });
   state.selected = new Set();
   await loadScenarios();
   // Pick up the latest comparison of this version, if there is one.
@@ -93,9 +95,7 @@ function render() {
     el("div", { class: "scenario-grid" },
       currentSetupCard(),
       scenariosCard()),
-    statusBox(),
-    comparisonView(),
-    details);
+    ...[state.finding ? findingForm() : null, statusBox(), selectionCard(), comparisonView(), details].filter(Boolean));
   if (state.details) {
     details.prepend(el("h3", { class: "section-title" }, `Details: ${state.details.name}`));
     const box = el("div");
@@ -117,7 +117,147 @@ function currentSetupCard() {
           ? el("button", { class: "link", "data-sweep": dec.id, title: `Compare every ${dec.kind === "choice" ? "option" : "value"} of ${dec.label} with the current setup`, onclick: () => sweep(dec) },
               dec.kind === "choice" ? "Try every option" : "Try every value")
           : null),
-    ])));
+    ])),
+    sweepable().length >= 2 && !state.finding
+      ? el("button", { class: "link", id: "find-best", title: "Try every combination of two decisions, and keep giving replications to those still in the running until one is best", onclick: startFinding }, "Find the best combination of two…")
+      : null);
+}
+
+// --- several decisions at once: every combination, then the best (issue #99) ---------------
+
+/** Decisions with values to try. */
+const sweepable = () => state.detail.decisions.filter(dec => sweepValues(dec).length >= 1);
+/** Key results with a direction: the ones a best can be found for. */
+const rankable = () => state.detail.results.filter(r => r.better !== "neither");
+/** Most combinations, the current one included: the comparisons' limit of 12 scenarios plus now. */
+const MOST_COMBINATIONS = 13;
+
+function startFinding() {
+  const [a, b] = sweepable();
+  const result = rankable()[0];
+  if (!result) {
+    state.message = { kind: "error", text: "None of this version's key results says whether higher or lower is better, so there's no best to find." };
+    return render();
+  }
+  state.finding = { a: a.id, b: b.id, result: result.label, share: 2 };
+  state.selection = null;
+  render();
+}
+
+/** One decision's values for the grid: the current one and others, at most `n`, evenly spread. */
+function axisValues(dec, n) {
+  const others = sweepValues(dec);
+  if (others.length + 1 <= n) return [dec.current, ...others];
+  const every = others.length / (n - 1);
+  return [dec.current, ...Array.from({ length: n - 1 }, (_, i) => others[Math.min(others.length - 1, Math.floor(i * every + every / 2))])];
+}
+
+/** Every combination of two decisions' values (at most 13, the current one included). */
+function combinations(a, b) {
+  let na = sweepValues(a).length + 1, nb = sweepValues(b).length + 1;
+  while (na * nb > MOST_COMBINATIONS) { if (na >= nb) na--; else nb--; }
+  const out = [];
+  for (const va of axisValues(a, na)) {
+    for (const vb of axisValues(b, nb)) {
+      if (equal(va, a.current) && equal(vb, b.current)) continue;
+      out.push({ name: `${a.label}: ${valueText(a, va)} · ${b.label}: ${valueText(b, vb)}`, decisions: { [a.id]: va, [b.id]: vb } });
+    }
+  }
+  return out;
+}
+
+function findingForm() {
+  const f = state.finding;
+  const decs = sweepable();
+  const pick = (key, label, options, value) => el("label", {}, label,
+    el("select", { id: `find-${key}`, onchange: e => { f[key] = e.target.value; render(); } },
+      ...options.map(([v, text]) => el("option", { value: v, selected: v === value || null }, text))));
+  const a = decs.find(d => d.id === f.a), b = decs.find(d => d.id === f.b);
+  const count = a && b && a !== b ? combinations(a, b).length + 1 : 0;
+  return el("div", { class: "card", id: "finding", style: "margin-top: 14px" },
+    el("h3", { class: "card-title" }, "Find the best combination"),
+    el("div", { class: "row finding-fields" },
+      pick("a", "Decision", decs.map(d => [d.id, d.label]), f.a),
+      pick("b", "and decision", decs.map(d => [d.id, d.label]), f.b),
+      pick("result", "Best for", rankable().map(r => [r.label, `${r.label} (${r.better} is better)`]), f.result),
+      el("label", {}, "Differences under (%) don't matter",
+        el("input", { id: "find-share", type: "number", min: "0.1", step: "0.5", value: f.share, onchange: e => { f.share = Number(e.target.value); } }))),
+    el("p", { class: "hint" }, a === b
+      ? "Pick two different decisions."
+      : `Tries ${count} combinations, the current one included, on the same random numbers. ` +
+        "Those clearly worse are dropped after the first runs; the rest get more replications, in stages, until one is the best " +
+        "with 95% confidence, or what's left is within the smallest difference that matters of each other."),
+    el("div", { class: "actions" },
+      el("button", { onclick: () => { state.finding = null; render(); } }, "Cancel"),
+      el("span", { style: "flex: 1" }),
+      el("button", { class: "primary", id: "find-start", disabled: a === b || !(f.share > 0) || null, onclick: () => findBest(a, b) }, "Find the best")));
+}
+
+/** Runs the stages: a comparison of what's still in the running, then a step of the selection. */
+async function findBest(a, b) {
+  const f = state.finding;
+  const all = combinations(a, b);
+  const k0 = all.length + 1;
+  let alive = all, currentAlive = true, first = null, difference = null, replications = null, stage = 1;
+  state.finding = null;
+  state.selection = null;
+  for (;;) {
+    const request = { project: state.project, version: state.detail.version, scenarios: alive.map(c => ({ name: c.name, decisions: c.decisions })) };
+    if (replications) request.replications = replications;
+    const { ok, data } = await api("POST", "comparisons", request);
+    if (!ok) {
+      state.message = { kind: "error", text: data.error || (data.errors || []).map(e => e.message).join("; ") || "The comparison couldn't start." };
+      return render();
+    }
+    const left = alive.length + (currentAlive ? 1 : 0);
+    const c = await followComparison(data, `Finding the best for ${f.result}, stage ${stage}: ${left} of ${k0} combinations in the running`);
+    if (!c || c.status !== "done") return;
+    first ??= c.replications;
+    const step = await api("POST", "select", {
+      comparison: c.id, result: f.result, first, alternatives: k0,
+      candidates: [...(currentAlive ? ["Current setup"] : []), ...alive.map(x => x.name)],
+      ...(difference === null ? { share: f.share / 100 } : { difference }),
+    });
+    if (!step.ok) {
+      state.message = { kind: "error", text: step.data.error || "The selection couldn't go on." };
+      return render();
+    }
+    const s = step.data;
+    difference = s.difference;
+    const names = s.survivors.map(x => x.name);
+    currentAlive = names.includes("Current setup");
+    alive = alive.filter(x => names.includes(x.name));
+    if (s.next === null) {
+      state.selection = { result: f.result, survivors: s.survivors, limited: s.limited, stages: stage, replications: s.replications, first, total: k0, difference, unit: s.unit };
+      return render();
+    }
+    replications = s.next;
+    stage++;
+  }
+}
+
+function selectionCard() {
+  const s = state.selection;
+  if (!s) return null;
+  const spec = state.detail.results.find(r => r.label === s.result);
+  const amount = formatDifference(s.difference, s.unit);
+  const [best, ...rest] = s.survivors;
+  const name = n => n === "Current setup" ? "the current setup" : n;
+  return el("div", { class: "card selection", id: "selection", style: "margin-top: 14px" },
+    el("h3", { class: "card-title" }, `Best for ${s.result}`),
+    s.limited
+      ? el("p", {}, `After ${s.replications} replications, ${s.survivors.length} combinations are still within ${amount} of each other: `,
+          ...s.survivors.flatMap((x, i) => [i ? ", " : "", el("b", {}, name(x.name))]), ". Any of them will do, as far as the model can tell.")
+      : el("p", {}, el("b", {}, name(best.name)), ` is the best (${spec?.better || "best"} is better), with 95% confidence: if another were better by ${amount} or more, this would have found it.`),
+    el("p", { class: "hint" }, `${s.total} combinations, in ${s.stages} stage${s.stages === 1 ? "" : "s"}: each started with ${s.first} replications, and those still in the running at the end had ${s.replications}. ` +
+      "The comparison below is the last stage."));
+}
+
+/** A difference in a result's unit, for people. */
+function formatDifference(v, unit) {
+  if (unit === "fraction") return `${(v * 100).toFixed(2).replace(/\.?0+$/, "")} points`;
+  if (unit === "s") return v >= 60 ? `${(v / 60).toPrecision(3)} min` : `${v.toPrecision(3)} s`;
+  return `${v.toPrecision(3)} ${unit}`;
 }
 
 /** The values a sweep tries, besides the current one: every option of a
@@ -281,13 +421,13 @@ async function startComparison() {
   followComparison(data);
 }
 
-async function followComparison(comparison) {
+async function followComparison(comparison, what = null) {
   let c = comparison;
   while (c.status === "queued" || c.status === "running") {
     state.comparison = null;
     state.message = {
       kind: "ok",
-      text: c.status === "queued" ? "Waiting for other runs to finish…" : `Simulating the current setup and ${c.scenarios.length} scenario${c.scenarios.length > 1 ? "s" : ""}: ${c.progress.done} of ${c.progress.total} replications`,
+      text: c.status === "queued" ? "Waiting for other runs to finish…" : `${what ? `${what}. ` : ""}Simulating the current setup and ${c.scenarios.length} scenario${c.scenarios.length > 1 ? "s" : ""}: ${c.progress.done} of ${c.progress.total} replications`,
       progress: c.progress.done / Math.max(1, c.progress.total),
     };
     render();
@@ -295,13 +435,14 @@ async function followComparison(comparison) {
     const { ok, data } = await api("GET", `comparisons/${c.id}`);
     if (!ok) break;
     c = data;
-    if (state.project !== c.project) return;   // they moved on
+    if (state.project !== c.project) return null;   // they moved on
   }
   state.message = c.status === "failed" ? { kind: "error", text: `The comparison failed: ${c.error}` } : null;
   state.comparison = c.status === "done" ? c : null;
   render();
-  const view = document.getElementById("comparison");
+  const view = document.getElementById("selection") || document.getElementById("comparison");
   if (view) view.scrollIntoView({ behavior: "smooth", block: "start" });
+  return c;
 }
 
 function verdictBadge(r) {
