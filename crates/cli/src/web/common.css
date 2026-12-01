@@ -514,7 +514,12 @@
   .theme-btn svg.icon { width: 18px; height: 18px; margin: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .theme-btn:hover { color: var(--ink); }
   .doors { position: relative; }
-  .doors-theme { position: absolute; top: 6px; right: 16px; }
+  .doors-theme { position: absolute; top: 6px; right: 56px; }
+  .doors-help { position: absolute; top: 6px; right: 16px; }
+  /* The documentation link looks like the theme button beside it. */
+  a.theme-btn { display: inline-grid; padding: 0; text-decoration: none; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--ring); }
+  a.theme-btn:hover { box-shadow: 0 0 0 1px var(--axis); }
+  .topbar .theme-btn + .theme-btn { margin-left: -8px; }
   .theme-pop { position: fixed; z-index: 20; width: 230px; padding: 10px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--ring), 0 8px 24px rgba(0, 0, 0, 0.18); }
   .theme-pop__title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; margin: 2px 4px 8px; }
   .theme-pop__modes { display: flex; gap: 3px; padding: 3px; margin-bottom: 8px; border-radius: 8px; background: var(--page); box-shadow: inset 0 0 0 1px var(--ring); }
