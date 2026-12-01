@@ -18,9 +18,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_saphyr::Spanned;
 
+use crate::data::{DataFiles, NoDataFiles};
 use crate::diagnostic::{Diagnostic, LoadError, Position};
 use crate::raw::OrderedMap;
-use crate::{Model, load_str, parse_yaml};
+use crate::{Model, load_with_data, parse_yaml};
 
 /// The `format:` value of scenario files.
 pub const SCENARIO_FORMAT: &str = "simulancer-scenario/0.1";
@@ -82,10 +83,20 @@ pub fn parse_scenario(source: &str) -> Result<Scenario, LoadError> {
 
 /// Applies a scenario to its base model's source and loads the result.
 pub fn load_scenario(scenario: &Scenario, base_source: &str) -> Result<Model, ScenarioError> {
+    load_scenario_with_data(scenario, base_source, &NoDataFiles)
+}
+
+/// [`load_scenario`] for a base model that may read data files, through
+/// `data` (paths relative to the base model).
+pub fn load_scenario_with_data(
+    scenario: &Scenario,
+    base_source: &str,
+    data: &dyn DataFiles,
+) -> Result<Model, ScenarioError> {
     // The base must be valid on its own; its errors are the base's to fix.
-    load_str(base_source).map_err(ScenarioError::Base)?;
+    load_with_data(base_source, data).map_err(ScenarioError::Base)?;
     let merged = merge(scenario, base_source).map_err(ScenarioError::Scenario)?;
-    load_str(&merged.text).map_err(|err| {
+    load_with_data(&merged.text, data).map_err(|err| {
         let diagnostics = err
             .diagnostics()
             .iter()

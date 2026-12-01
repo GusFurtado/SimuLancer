@@ -169,6 +169,8 @@ pub struct RawSource {
     pub arrivals_per_hour: Option<Spanned<OrderedMap<f64>>>,
     /// Parts per arrival: `20`, or `{ min: 20, max: 30 }`.
     pub group: Option<Spanned<RawCount>>,
+    /// Arrival times replayed from a data file.
+    pub arrival_times: Option<Spanned<RawArrivalTimes>>,
     /// Restocking instead of arrivals: the queue this source keeps stocked.
     pub restocks: Option<Spanned<String>>,
     pub reorder_point: Option<Spanned<u32>>,
@@ -187,6 +189,16 @@ pub struct RawSource {
     pub sets: OrderedMap<Spanned<Scalar>>,
     /// Cost rates: `per_part`, and `per_order` when restocking.
     pub cost: Option<RawCost>,
+}
+
+/// `arrival_times: { file: data/arrivals.csv, column: minute, unit: min }`:
+/// times from the start of the run (00:00 of the first day).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawArrivalTimes {
+    pub file: String,
+    pub column: Option<String>,
+    pub unit: Option<String>,
 }
 
 /// A whole number of parts: `20`, `{ min: 20, max: 30 }` (each value

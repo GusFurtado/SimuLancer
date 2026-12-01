@@ -106,7 +106,7 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 
 | Arena module | SimuLancer | Notes |
 |---|---|---|
-| **Create** | Source | `interarrival`, a schedule, `arrivals_per_hour` by time of day, `group` (entities per arrival), a mix of types (`creates: { a: 0.3, b: 0.7 }`) |
+| **Create** | Source | `interarrival`, a schedule, `arrivals_per_hour` by time of day, `arrival_times` replayed from a data file, `group` (entities per arrival), a mix of types (`creates: { a: 0.3, b: 0.7 }`) |
 | **Process** (Delay) | Server | `process_time`, `capacity` |
 | **Process** (Seize Delay Release) | Server with `needs` | The units are held while processing and released at the end; the server waits for all of them at once |
 | **Process** (Seize ... Release across modules) | `takes` and `gives_back` | A part keeps units between two servers: pallets, beds, kanban and CONWIP cards ([Kanban line template](../guides/templates.md)) |
@@ -139,7 +139,7 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 | Transporter | Vehicles and transports | A fleet with count, speed, load and unload times; distances per transport |
 | Hold, Signal, Match, Search, Pickup, Dropoff | Not yet | Some cases fit an assembly (Match) or a resource carried by parts (Hold until a card is free, as in the [Kanban line template](../guides/templates.md)) |
 | Expression, Variable | Formulas on attributes | No global state |
-| ReadWrite | Not yet | Inputs come from the model file and the API |
+| ReadWrite | Partly | A model reads columns of CSV files kept with the project (`empirical(file: ...)`, `discrete(file: ...)`, `arrival_times`); it doesn't write files during a run, and results come out as files after it |
 
 ### Results
 

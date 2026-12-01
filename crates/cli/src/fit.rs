@@ -38,119 +38,15 @@ pub fn read_column(path: &Path, column: Option<&str>) -> Result<Vec<f64>, String
     parse_column(&text, &path.display().to_string(), column)
 }
 
-/// The separator of a CSV text: the one the first line uses most, if any.
-fn separator(text: &str) -> Option<char> {
-    let first = text.lines().next().unwrap_or("");
-    [',', ';', '\t']
-        .into_iter()
-        .max_by_key(|s| first.matches(*s).count())
-        .filter(|s| first.contains(*s))
-}
-
-/// The fields of each non-blank line.
-fn rows(text: &str) -> impl Iterator<Item = Vec<String>> + '_ {
-    let separator = separator(text);
-    text.lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(move |line| match separator {
-            Some(s) => line
-                .split(s)
-                .map(|f| f.trim().trim_matches('"').to_string())
-                .collect(),
-            None => vec![line.trim().trim_matches('"').to_string()],
-        })
-}
-
-fn is_number(field: &str) -> bool {
-    field.replace(',', ".").parse::<f64>().is_ok()
-}
-
 /// The columns of a CSV text: the header's names, or `1`, `2`... when the
 /// first row is already data.
 pub fn columns(text: &str) -> Vec<String> {
-    let Some(first) = rows(text).next() else {
-        return Vec::new();
-    };
-    if first.iter().all(|f| is_number(f)) {
-        (1..=first.len()).map(|n| n.to_string()).collect()
-    } else {
-        first
-    }
+    simulancer_model::data_columns(text)
 }
 
 /// [`read_column`] on text already read; `name` is the file's name, for messages.
 pub fn parse_column(text: &str, name: &str, column: Option<&str>) -> Result<Vec<f64>, String> {
-    let separator = separator(text);
-    let mut rows = rows(text);
-    let Some(first) = rows.next() else {
-        return Err(format!("{name} is empty"));
-    };
-    let header = !first.iter().all(|f| is_number(f));
-    let index = match column {
-        None if first.len() == 1 => 0,
-        None => {
-            return Err(format!(
-                "{} has {} columns: pick one with --column ({})",
-                name,
-                first.len(),
-                if header {
-                    first.join(", ")
-                } else {
-                    format!("1 to {}", first.len())
-                }
-            ));
-        }
-        Some(c) => match c.parse::<usize>() {
-            Ok(n) if (1..=first.len()).contains(&n) => n - 1,
-            _ => first.iter().position(|h| header && h == c).ok_or_else(|| {
-                format!(
-                    "{} has no column `{c}` ({})",
-                    name,
-                    if header {
-                        first.join(", ")
-                    } else {
-                        format!("columns 1 to {}", first.len())
-                    }
-                )
-            })?,
-        },
-    };
-    let data_rows: Vec<Vec<String>> = if header {
-        rows.collect()
-    } else {
-        std::iter::once(first).chain(rows).collect()
-    };
-    let mut values = Vec::with_capacity(data_rows.len());
-    for (i, row) in data_rows.iter().enumerate() {
-        let Some(field) = row.get(index).filter(|f| !f.is_empty()) else {
-            continue; // a blank cell
-        };
-        // A decimal comma is fine when the separator isn't a comma.
-        let field = if separator == Some(',') {
-            field.clone()
-        } else {
-            field.replace(',', ".")
-        };
-        let v = field
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .ok_or_else(|| {
-                format!(
-                    "{}: row {} has `{field}`, not a number",
-                    name,
-                    i + 1 + usize::from(header)
-                )
-            })?;
-        if v < 0.0 {
-            return Err(format!(
-                "{}: row {} has a negative duration ({v})",
-                name,
-                i + 1 + usize::from(header)
-            ));
-        }
-        values.push(v);
-    }
+    let values = simulancer_model::parse_column(text, name, column, "--column")?;
     if values.len() < 2 {
         return Err(format!(
             "{} needs at least two values to fit, has {}",

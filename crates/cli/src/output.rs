@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::json;
-use simulancer_engine::spec::{Node, ServerKind, Spec, WhenBlocked};
+use simulancer_engine::spec::{Arrivals, Node, ServerKind, Spec, WhenBlocked};
 use simulancer_engine::stats::Summary;
 use simulancer_engine::{Observer, SimTime, TraceEvent};
 use simulancer_model::{DrawnAs, Layout, Model};
@@ -111,13 +111,20 @@ pub fn write_report(
         "precision_check": precision,
         "expectations": expectations,
         "observations": observations,
-        "sources": spec.sources.iter().map(|s| json!({
-            "name": s.name,
-            "when_blocked": match s.when_blocked {
-                WhenBlocked::Wait => "wait",
-                WhenBlocked::Drop => "drop",
-            },
-        })).collect::<Vec<_>>(),
+        "sources": spec.sources.iter().map(|s| {
+            let mut source = json!({
+                "name": s.name,
+                "when_blocked": match s.when_blocked {
+                    WhenBlocked::Wait => "wait",
+                    WhenBlocked::Drop => "drop",
+                },
+            });
+            // Arrivals replayed from a data file: the report says so.
+            if let Arrivals::Trace(times) = &s.arrivals {
+                source["replayed"] = json!(times.len());
+            }
+            source
+        }).collect::<Vec<_>>(),
         "servers": spec.servers.iter().map(|s| json!({
             "name": s.name,
             "capacity": s.capacity,

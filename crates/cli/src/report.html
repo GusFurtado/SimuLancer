@@ -776,9 +776,12 @@ function fullTable(container) {
 }
 
 function footer() {
+  const replayed = data.sources.filter(s => s.replayed);
   app.append(el("footer", {},
     el("p", {}, `Means and ${Math.round(data.confidence * 100)}% Student-t confidence intervals over ${data.replications} independent replications. ` +
       `Statistics exclude the first ${duration(data.warmup)} of each replication (warm-up).`),
+    ...(replayed.length ? [el("p", {}, `${replayed.map(s => `${s.name} replays ${s.replayed.toLocaleString("en")} arrival times`).join(", ")} from a data file, the same in every replication: ` +
+      "the intervals cover the model's other randomness, not how arrivals vary from one period to the next.")] : []),
     el("p", {}, `Rerun with the same model file and seed to reproduce these numbers exactly.`)));
 }
 

@@ -882,4 +882,55 @@ check(model["resources"]["teller"]["cost"] == {"per_hour": 30, "overtime_per_hou
 detail = json.load(urllib.request.urlopen(url + "/api/v1/projects/bank-branch"))
 measures = [(m["object"], m["measure"], m["unit"]) for m in detail.get("measures", [])]
 check(("teller", "cost", "cost/h") in measures and ("model", "total cost", "cost/h") in measures, f"cost results offered: {[m for m in measures if 'cost' in m[1]]}")
+# --- Data files: the Data tab lists them; a time and a source's arrivals read one.
+b.go(url + "/modeling?project=bank-branch")
+b.wait("return document.querySelector('.diagram svg') !== null", 10)
+b.js("document.getElementById('tab-data').click()")
+b.wait("return document.getElementById('data-empty') !== null", 10)
+# The page sends the file chosen in the system's dialog; a test can't open that dialog.
+service = "teller;minutes\n" + "".join(f"{['ana', 'bia'][i % 2]};{2 + (i * 7) % 5 * 0.5}\n" for i in range(40))
+arrivals = "minute\n" + "".join(f"{600 + i * 1.5}\n" for i in range(200))
+for name, text in [("service.csv", service), ("arrivals.csv", arrivals)]:
+    request = urllib.request.Request(url + "/api/v1/projects/bank-branch/data", method="POST",
+        data=json.dumps({"name": name, "text": text}).encode(), headers={"content-type": "application/json"})
+    urllib.request.urlopen(request).close()
+b.js("location.reload()")
+# The tellers' counters (renamed above).
+tree = json.load(urllib.request.urlopen(url + "/api/v1/projects/bank-branch"))["tree"]
+counters = next(n for n, s in tree["servers"].items() if "teller" in s.get("needs", {}))
+field = f"f-servers-{counters}-process_time"
+b.wait(f"return {obj(counters)} !== null", 10)
+click_obj(counters)
+b.wait(f"return document.getElementById('{field}-kind') !== null", 10)
+set_value(f"{field}-kind", "file")
+b.wait(f"return document.getElementById('{field}')?.textContent === 'empirical(file: data/arrivals.csv, unit: min)'", 10)
+set_value(f"{field}-file", "data/service.csv")
+# A file with several columns: its last one, until another is picked.
+b.wait(f"return document.getElementById('{field}')?.textContent === 'empirical(file: data/service.csv, column: minutes, unit: min)'", 10)
+set_value(f"{field}-column", "teller")
+b.wait("return document.querySelector('.field.error .message')?.textContent.includes('not a number')", 10)
+set_value(f"{field}-column", "minutes")
+b.wait(f"return document.getElementById('{field}')?.textContent === 'empirical(file: data/service.csv, column: minutes, unit: min)'", 10)
+check(b.js(f"return document.getElementById('{field}-fit') === null"), "no fit for values from a file")
+b.wait("return document.getElementById('pending')?.textContent === '1 unsaved change' && document.querySelector('.field.error') === null", 10)
+b.screenshot(f"{out}/19-time-from-data.png")
+click_obj("door")
+b.wait("return document.getElementById('f-arrivals-mode') !== null", 10)
+set_value("f-arrivals-mode", "replay")
+b.wait("return document.getElementById('f-arrival-times-file') !== null", 10)
+set_value("f-arrival-times-file", "data/arrivals.csv")
+b.wait("return document.getElementById('pending')?.textContent.endsWith('unsaved changes') && document.querySelector('.field.error') === null", 10)
+b.screenshot(f"{out}/20-arrivals-from-data.png")
+set_value("save-message", "Times from data", "input")
+b.js("document.getElementById('save').click()")
+b.wait("return document.getElementById('pending')?.textContent === 'all changes saved'", 10)
+model = json.load(urllib.request.urlopen(url + "/api/v1/projects/bank-branch"))["tree"]
+check(model["sources"]["door"].get("arrival_times") == {"file": "data/arrivals.csv", "unit": "min"}, f"arrival times: {model['sources']['door']}")
+check("schedule" not in model["sources"]["door"] and "arrivals_per_hour" not in model["sources"]["door"], "replaying drops the rate and the source's shifts")
+b.js("document.getElementById('tab-data').click()")
+b.wait("return document.getElementById('data-service.csv') !== null", 10)
+read_by = b.js("return document.getElementById('data-service.csv').querySelector('b')?.textContent")
+check(read_by == f"{counters}: process time", f"the file says who reads it: {read_by}")
+check(b.js("return document.getElementById('data-arrivals.csv').querySelector('button.danger').disabled") is True, "a file the model reads can't be removed")
+b.screenshot(f"{out}/21-data-tab.png")
 print("web UI sessions (Modeling and Simulation): all checks passed")

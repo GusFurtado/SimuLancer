@@ -6,6 +6,7 @@
 //!   model.yaml          the model
 //!   model.layout.yaml   its layout (optional)
 //!   README.md           its documentation, in Markdown (optional)
+//!   data/*.csv          data files the model reads (`file:`, optional)
 //! projects/.archive/<id>/   archived projects, the same way
 //! ```
 //!
@@ -27,6 +28,8 @@ use serde_json::{Map, Value};
 pub const PROJECT_FORMAT: &str = "simulancer-project/0.1";
 pub const PROJECT_FILE: &str = "project.yaml";
 pub const DOCUMENTATION_FILE: &str = "README.md";
+/// Where the Modeling page keeps the data files a model reads (`file:`).
+pub const DATA_DIR: &str = "data";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -291,6 +294,25 @@ impl Projects {
         }
     }
 
+    /// The data files in the working copy's `data/` folder: (path, contents),
+    /// by name.
+    pub fn data_files(&self, id: &str) -> Result<Vec<(String, String)>, String> {
+        let dir = self.dir(id)?.join(DATA_DIR);
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return Ok(Vec::new());
+        };
+        let mut files: Vec<(String, String)> = entries
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let path = format!("{DATA_DIR}/{}", e.file_name().to_str()?);
+                simulancer_model::check_data_path(&path).ok()?;
+                Some((path, fs::read_to_string(e.path()).ok()?))
+            })
+            .collect();
+        files.sort();
+        Ok(files)
+    }
+
     pub fn read(&self, id: &str, version: Option<&str>, file: &str) -> Result<String, String> {
         self.read_optional(id, version, file)?
             .ok_or_else(|| format!("project `{id}` has no `{file}`"))
@@ -307,7 +329,11 @@ impl Projects {
         let dir = self.dir(id)?;
         for (name, content) in files {
             let result = match content {
-                Some(content) => fs::write(dir.join(name), content),
+                Some(content) => dir
+                    .join(name)
+                    .parent()
+                    .map_or(Ok(()), fs::create_dir_all)
+                    .and_then(|()| fs::write(dir.join(name), content)),
                 None => match fs::remove_file(dir.join(name)) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                     other => other,
