@@ -24,7 +24,7 @@ The Modeling page has three parts:
 
 - **the bar on the left:** *Components* (what you can add), *Definitions* (part types, resources, schedules, the experiment...) and *Runs*;
 - **the diagram** in the middle, with *Versions* under it;
-- **the panel** on the right, which edits whatever you click. Its fields are in sections that open and close; the ones the object uses start open. **Hide properties**, above the diagram, gives the drawing the whole width (double-click an object to bring the panel back).
+- **the panel** on the right, which edits whatever you click. Its fields are in sections that open and close; the ones the object uses start open. Its **×** closes it to give the drawing the whole width; the button next to the theme button, at the top right, brings it back (so does a double click on an object).
 
 ## 2. Add a packing station
 
