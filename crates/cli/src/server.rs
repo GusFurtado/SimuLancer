@@ -2481,10 +2481,10 @@ mod tests {
         let (status, body) = call(&app, "GET", "/api/v1/projects", None).await;
         assert_eq!(status, StatusCode::OK);
         let projects = body["projects"].as_array().unwrap();
-        assert_eq!(projects.len(), 6);
-        assert_eq!(projects[4]["id"], "two-cells");
-        assert_eq!(projects[4]["name"], "Two cells");
-        assert_eq!(projects[4]["published"]["name"], "v1");
+        assert_eq!(projects.len(), 7);
+        assert_eq!(projects[5]["id"], "two-cells");
+        assert_eq!(projects[5]["name"], "Two cells");
+        assert_eq!(projects[5]["published"]["name"], "v1");
         fs::remove_dir_all(root).unwrap();
     }
 

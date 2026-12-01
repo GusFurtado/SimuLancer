@@ -1,0 +1,33 @@
+# The project file of the kanban-line example, as `simulancer serve`
+# creates it: which file is the model, and what the Simulation page lets
+# people change and read.
+
+format: simulancer-project/0.1
+name: Kanban line
+description: Shafts in two lengths made to stock, each cut only when a kanban card of its length is free.
+model: model.yaml
+
+# What can be changed on the Simulation page.
+decisions:
+  short_cards:
+    label: Kanban cards for short shafts
+    description: A short shaft is cut only with a free card, and the card comes back when an order takes the shaft. More cards, more stock on the shelf; fewer, more orders wait.
+    path: resources.short_cards.capacity
+    min: 3
+    max: 24
+  long_cards:
+    label: Kanban cards for long shafts
+    description: The same for long shafts, which sell less (4 orders an hour against 6).
+    path: resources.long_cards.capacity
+    min: 2
+    max: 24
+
+# What the Simulation page shows, and which way is better.
+results:
+  - { label: Orders shipped per hour, object: customers, measure: throughput, better: higher }
+  - { label: Order lead time (order to shipment), object: customers, measure: time in system, better: lower }
+  - { label: Short-shaft orders filled from stock, object: short_backlog, measure: within target wait, better: higher }
+  - { label: Long-shaft orders filled from stock, object: long_backlog, measure: within target wait, better: higher }
+  - { label: Shafts on the shelves, object: on_the_shelves, measure: mean parts, better: lower }
+  - { label: Shafts on the floor, object: on_the_floor, measure: mean parts, better: lower }
+  - { label: Lathe busy, object: lathe, measure: busy }

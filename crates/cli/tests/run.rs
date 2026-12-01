@@ -301,6 +301,7 @@ fn parquet_files_match_the_text_ones() {
         "bank-branch",
         "bike-assembly",
         "conveyor-line",
+        "kanban-line",
         "two-cells",
         "warehouse",
     ] {

@@ -19,6 +19,8 @@ templates:
     tags: [logistics, warehouse, inventory, restocking, forklifts, vehicles, picking, shifts, splitting, kits, queues, resources]
   bike-assembly:
     tags: [manufacturing, assembly, kits, batches, shifts, resources, carts, CONWIP]
+  kanban-line:
+    tags: [manufacturing, pull, kanban, CONWIP, make to stock, supermarket, part types, routing by type, kits, resources parts carry]
   conveyor-line:
     tags: [manufacturing, conveyors, buffers, failures]
   two-cells:
