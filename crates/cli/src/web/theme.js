@@ -98,6 +98,9 @@ var THEME = (function (app, defaultTheme) {
     return node;
   }
 
+  // More sections a page adds to the picker (see `section`).
+  var extra = [];
+
   function fill(pop) {
     pop.innerHTML = '';
     pop.appendChild(el('div', 'theme-pop__title', 'Theme'));
@@ -125,7 +128,11 @@ var THEME = (function (app, defaultTheme) {
       list.appendChild(b);
     });
     pop.appendChild(list);
+    extra.forEach(function (add) { add(pop, function () { fill(pop); }); });
   }
+
+  // A section of the picker's own, after the themes: `add(pop, refill)`.
+  function section(add) { extra.push(add); }
 
   function picker(button) {
     if (open) { var same = open.button === button; close(); if (same) return; }
@@ -144,5 +151,5 @@ var THEME = (function (app, defaultTheme) {
   }
 
   apply();
-  return { current: current, mode: mode, isDark: isDark, apply: apply, picker: picker };
+  return { current: current, mode: mode, isDark: isDark, apply: apply, picker: picker, section: section };
 })(THEME_APP, THEME_DEFAULT);

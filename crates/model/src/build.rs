@@ -730,6 +730,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
                 needs,
                 takes,
                 gives_back,
+                value_added: s.value_added,
                 schedule,
                 kind,
                 failures,

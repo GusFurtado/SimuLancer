@@ -79,7 +79,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 - **3D.** Arena animates in 3D; SimuLancer in 2D.
 - **Logic modules** (Hold, Signal, Search, Match) and **global variables**. SimuLancer's logic is attributes, formulas and routing rules; models that coordinate entities through signals don't fit yet. Pull production doesn't need them: kanban and CONWIP cards are resources the parts carry, as in the [Kanban line template](../guides/templates.md). Whether to add an escape hatch for such logic is open ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
 - **Most custom statistics** (Record, Statistic): a model can [measure](../models.md#measures-measures) the time between two points, parts through an object and parts in some objects together, by part type or condition, but not any expression it records.
-- **Value-added and non-value-added time**, and costs split that way. Costs themselves are there: rates per hour on resources and servers, per part and per hour of waiting (see [Costs](../guides/costs.md)).
+- **Costs split by value-added and non-value-added time.** The times themselves are there (`value_added: true` on a server; see below), and so are costs: rates per hour on resources and servers, per part and per hour of waiting (see [Costs](../guides/costs.md)).
 - **Reading and writing files** during a run.
 - **An optimizer** that searches over several decisions at once.
 - **Maturity.** Decades of users, courses, consultants and a textbook. SimuLancer is young, has one maintainer, and its model format can still change.
@@ -145,7 +145,7 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 
 | Arena report | SimuLancer |
 |---|---|
-| Entity: total time, wait time, VA/NVA time | Time in system per sink and part type; waiting times per queue. No VA/NVA split |
+| Entity: total time, wait time, VA/NVA time | Time in system per sink and part type; waiting times per queue. With `value_added: true` on the servers that add value, each sink splits its parts' time into value-added, other processing (NVA), travel (transfer) and waiting, with the value-added share; the report draws it as *Where the parts' time goes* |
 | Queue: waiting time, number waiting | Every queue: mean and longest wait, 90th percentile, mean and most parts waiting, service level with `target_wait` |
 | Resource: utilization, number busy | *busy* per resource, and *busy*, *blocked*, *failed*, *idle* per server; *waiting for resources* per server |
 | Half-widths | Every result has its 95% interval, as in Arena's replication reports |

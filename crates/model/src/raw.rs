@@ -575,6 +575,9 @@ pub struct RawServer {
     /// Attribute -> formula, set on each part when its processing finishes.
     #[serde(default)]
     pub sets: OrderedMap<Spanned<Scalar>>,
+    /// Its processing adds value (for the value-added time results).
+    #[serde(default)]
+    pub value_added: bool,
     /// Cost rates per unit of capacity.
     pub cost: Option<RawCost>,
 }
