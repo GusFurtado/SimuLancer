@@ -67,7 +67,7 @@ The **Animation** tab replays the first replication on the drawing:
 
 The packer is busy most of the time, so would a second one help? Instead of changing the model, let the people who decide try it.
 
-Click *packer* and, under **Capacity**, click **⚑ Make this a decision**. The *Decisions* tab opens. Give the decision a name people understand (**Packers**), an explanation, and its limits (1 to 3). The preview on the right shows how the Simulation page will look.
+Click *packer* and, under **Capacity**, click **⚑ Make this a decision**. The decision is listed under **Decisions**, in the bar on the left, and its editor opens in the properties panel. Give the decision a name people understand (**Packers**), an explanation, and its limits (1 to 3).
 
 ![The packer's capacity as a decision](images/tutorial/decisions.webp){ .shot }
 

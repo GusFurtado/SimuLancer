@@ -26,7 +26,7 @@ n × (h / wanted)²
 
 replications for the half-width you want. Every run does that sum for you, for its **key results**:
 
-- the results a project shows on the Simulation page (chosen on the Modeling page's *Decisions* tab);
+- the results a project shows on the Simulation page (*Results shown*, under *Decisions* in the Modeling page's bar on the left);
 - without a project, or when it shows none, each sink's throughput and time in system.
 
 The wanted half-width is the model's **precision**: `experiment.precision` (see [Experiment](../models.md#experiment)), **± 5% of the mean** unless the model says otherwise. Shares of time (busy, blocked, served within the target wait...) are judged in points instead, at a fifth of the precision: ± 1 point for ± 5%. A share near zero would otherwise need endless replications.

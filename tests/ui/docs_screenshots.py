@@ -137,12 +137,12 @@ b.wait("return document.querySelector('.panel h3')?.textContent === 'packer'")
 b.js("document.querySelector('[data-expose=\"servers.packer.capacity\"]').click()")
 b.wait("return document.querySelector('[data-decision-id=packer_capacity]') !== null", 10)
 b.js("const i = document.querySelector('[data-bound=\"packer_capacity.max\"]'); i.value = '3'; i.dispatchEvent(new Event('change'))")
-b.wait("return document.querySelector('#simulation-preview').textContent.includes('can be 1 to 3')", 10)
+b.wait("return document.getElementById('decision-packer_capacity')?.textContent.includes('1 to 3')", 10)
 b.js("""const card = document.querySelector('[data-decision-id=packer_capacity]');
   const [name, about] = card.querySelectorAll('input:not([type=number]), textarea');
   for (const [i, v] of [[name, 'Packers'], [about, 'How many boxes the packing station can work on at once.']]) {
     i.value = v; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); }""")
-b.wait("return document.querySelector('#simulation-preview').textContent.includes('Packers')", 10)
+b.wait("return document.getElementById('decision-packer_capacity')?.textContent.includes('Packers')", 10)
 shot("decisions")
 set_value("save-message", "Packer capacity as a decision", "input")
 b.js("document.getElementById('save').click()")
