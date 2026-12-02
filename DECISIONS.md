@@ -352,13 +352,21 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 - "Vendor survival risk" in why.md went from *done* to *partial*: the docs make it possible for someone else to continue, but there's still one maintainer.
 - Not done: a JSON Schema for the model format (planned in "YAML guardrails"), and labeling issues *good first issue* (none of the open ones is small enough yet).
 
-## Trying every value, and ranking (2026-11-27, issue #99, steps 1 and 2)
+## Trying every value, ranking, and the best of two decisions (2026-11-27, issue #99)
 
 - No new endpoint: a sweep is an ordinary comparison with one inline scenario per value (the existing limit of 12). The page builds them: every option of a choice; for a number, `step` if set, whole numbers when the limits are, else five evenly spaced values; the current value left out (it's the base); more than 12 thinned evenly.
 - Ranking (`rank.rs`), in every comparison with two scenarios or more, per result with a direction: the best mean against each other alternative on paired differences, Bonferroni-adjusted (each at 1 − 0.05/(k − 1)). Chosen over KN or other ranking-and-selection procedures because it needs no extra runs and is easy to explain in one sentence; it's conservative, and the page says "could be as good" rather than pick a winner it can't back. Ties and differences surely under 1% (1 point) are said as such.
 - With a ranking, the page's "does best" headline and the BEST tag come from it (only for a clear winner), replacing the per-scenario "clearly better than now" rule.
-- Not done (step 3): several decisions at once, designs of experiments, search.
-- The 12-scenario cap stays (the user, 2026-11-28: "12 parece um limite bem generoso"). Step 3 waits until someone hits the one-decision limit.
+- The 12-scenario cap stays (the user, 2026-11-28: "12 parece um limite bem generoso").
+- **Step 3, two decisions at once (2026-12-01):** the user asked for "a small factorial of two decisions, with a selection that adds replications only where needed (KN)".
+  - **Find the best combination of two…** on the Simulation page:
+    - the form picks two decisions (the first two that have values to try), a key result with a direction, and the smallest difference that matters, as a % of the best mean (2% by default);
+    - the grid is every combination of their values, the current ones included, thinned evenly per axis to at most 13, so the comparison's cap of 12 scenarios plus now holds.
+  - **KN** (Kim and Nelson 2001, `kn.rs`), with α = 0.05 and h² from the first stage (the model's replications) and the number of combinations. S² of each pair's difference comes from the first stage only.
+  - **Stages double the replications** of the combinations still in the running, up to the most any pair needs (capped at 2,000). Checking only at stage ends drops combinations later than KN would, never sooner, so the guarantee holds. Each stage is an ordinary comparison: runs are reproducible, and the last one is shown with its ranking. The current setup is always in a comparison (it's the base), even once KN has dropped it.
+  - **`POST /api/v1/select`** is stateless. It reads the finished comparison's per-replication values and returns the survivors and the next stage's replications. The page drives the stages, so no new kind of job is needed.
+  - **Tested:** KN's own tests find a best that is exactly δ ahead of four others in ≥ 190 of 200 runs, as promised, and stop after the first stage when one is far ahead. A server test runs the stages to the end, and a browser test runs the conveyor line's 12 combinations.
+  - **Not done:** three decisions or more, and a search heuristic. A full factorial outgrows 13 combinations fast, and the issue's "only if useful" still applies.
 
 ## Coming from Arena (2026-11-27, issue #88, step 1)
 

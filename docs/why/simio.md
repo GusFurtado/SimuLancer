@@ -70,7 +70,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 | Results reach managers as reports, or each needs a seat | Managers open the Simulation page, set the decisions and compare scenarios themselves, in plain language |
 | Experiments with controls and responses | Decisions on the Simulation page; key results with a precision check; warm-up check on every run |
 | Responses with bounds | Expected results in the model, checked by `simulancer test` in CI |
-| OptQuest, KN, subset selection | **Try every value**, for one decision at a time |
+| OptQuest, KN, subset selection | **Try every value** for one decision; **Find the best combination** of two, with KN |
 | Pivot grid, exports | JSON, CSV and Parquet, open in a spreadsheet, pandas, R or DuckDB |
 | Student and trial models don't carry over | Everyone uses the same free program, and models are plain files |
 
@@ -84,7 +84,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 - **Schedules with capacity values** (only on or off), schedules and failures for vehicles, and count-based failures.
 - **Most custom statistics** (tally, state and output statistics): a model can [measure](../models.md#measures-measures) the time between two points, parts through an object and parts in some objects together, by part type or condition, but not any expression.
 - **Input analysis** beyond fitting: input parameters, and how much the inputs' sample size adds to the results' uncertainty.
-- **Optimization and selection** over several decisions at once: OptQuest, KN ([#99](https://github.com/GusFurtado/SimuLancer/issues/99)).
+- **Optimization** over more than two decisions at once: OptQuest's search. KN selection over every combination of two decisions is there ([#99](https://github.com/GusFurtado/SimuLancer/issues/99)).
 - **Maturity.** A vendor with support, courses and consultants. SimuLancer is young, has one maintainer, and its model format can still change.
 
 If your models depend on processes or scheduling, SimuLancer isn't a replacement yet. Most line, cell, warehouse and service models don't.
@@ -180,7 +180,7 @@ The biggest difference is where parts wait:
 | Replications required, confidence level | `replications`, at 95%. The **Replications check** says how many would make the key results as precise as `precision` asks |
 | Warm-up period | `warmup`; the **Warm-up check** says whether it's long enough and suggests one |
 | **SMORE** plots | Each result's 95% interval in the report, and comparisons that say in words what changed. No box-and-percentile plot per scenario |
-| **Subset selection**, the KN add-in, **OptQuest** | **Try every value** on the Simulation page runs every value of one decision (up to 12) on common random numbers and says which does best, with intervals adjusted for the multiple comparisons ([Decisions on the Simulation page](../scenarios.md#decisions-on-the-simulation-page)). No search over several decisions at once, and no KN |
+| **Subset selection**, the KN add-in, **OptQuest** | **Try every value** on the Simulation page runs every value of one decision (up to 12) on common random numbers and says which does best, with intervals adjusted for the multiple comparisons ([Decisions on the Simulation page](../scenarios.md#decisions-on-the-simulation-page)). **Find the best combination of two…** runs every combination of two decisions and selects the best with KN, as Simio's add-in does, adding replications in stages only to the combinations still in the running ([Finding the best combination](../methods/comparisons.md#finding-the-best-combination-of-two-decisions)). No search over three decisions or more |
 | **Pivot grid** | `summary.json` (every measure with its interval) and `replications.csv` or `replications.parquet` (one row per replication and measure), for a spreadsheet, pandas, R or DuckDB |
 | Logs and the trace | The event log (`outputs.event_log: jsonl` or `parquet`, replication 1); the animation replays the JSON Lines one |
 | Reports and dashboards | The run's report and the Simulation page |
