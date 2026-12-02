@@ -13,7 +13,7 @@ const state = {
   changes: {},       // unsaved changes: path -> value
   errors: [],        // from POST /check
   selected: null,    // { section, name } of an object or connection, or { definition }
-  tab: "model",      // "model" | "decisions" | "data" | "documentation" | "results"
+  tab: "model",      // "model" | "data" | "documentation" | "results"
   draft: null,       // project.yaml's { decisions, results } with unsaved edits
   exposed: null,     // the draft as checked: { decisions, results, decision_problems }
   offer: null,       // the "offer as an option" form: { decision, newLabel, optionLabel, currentLabel }
@@ -199,7 +199,7 @@ async function openProject(id, keepMessage = false) {
     errors: (data.errors || []).map(e => ({ change: null, message: `${e.file}${e.line ? ":" + e.line : ""}: ${e.message}` })),
     // Opening the page shows the experiment; saving or publishing keeps what was open.
     selected: keepMessage ? state.selected : { ...EXPERIMENT },
-    tab: keepMessage && ["decisions", "data", "documentation"].includes(state.tab) ? state.tab : "model",
+    tab: keepMessage && ["data", "documentation"].includes(state.tab) ? state.tab : "model",
     message: keepMessage ? state.message : null,
     saveMessage: "",
     draft: savedDraft(data),
@@ -302,8 +302,6 @@ function render() {
     ),
     el("div", { class: "tabs" },
       el("button", { class: state.tab === "model" ? "current" : null, onclick: () => { state.tab = "model"; render(); } }, "Model"),
-      el("button", { id: "tab-decisions", class: state.tab === "decisions" ? "current" : null, onclick: () => { state.tab = "decisions"; render(); } },
-        "Decisions", (state.exposed?.decision_problems || []).length ? el("span", { class: "badge bad", style: "margin-left: 6px" }, "!") : null),
       el("button", { id: "tab-data", class: state.tab === "data" ? "current" : null, onclick: () => { state.tab = "data"; render(); } }, "Data"),
       el("button", { id: "tab-documentation", class: state.tab === "documentation" ? "current" : null, onclick: () => { state.tab = "documentation"; render(); } }, "Documentation"),
       state.run ? el("button", { class: state.tab === "results" ? "current" : null, onclick: () => { state.tab = "results"; render(); } }, "Results") : null),
@@ -321,12 +319,11 @@ function renderEditor() {
   // Before the diagram: the panel may fall back to the experiment when the selection is gone.
   renderProperties();
   const content = document.getElementById("content");
-  if (!content || !["model", "decisions", "data", "documentation"].includes(state.tab)) return;
+  if (!content || !["model", "data", "documentation"].includes(state.tab)) return;
   if (!state.baseTree) {
     content.replaceChildren(statusBox());
     return;
   }
-  if (state.tab === "decisions") return renderDecisions(content);
   if (state.tab === "documentation") return renderDocumentation(content);
   if (state.tab === "data") return renderData(content);
   const tree = currentTree();
@@ -364,7 +361,7 @@ function renderProperties() {
     el("div", { class: "panel" }, panel(currentTree())));
 }
 
-/** Save, publish, run: the same on the Model, Decisions and Documentation tabs. */
+/** Save, publish, run: the same on the Model, Data and Documentation tabs. */
 function actionsBar() {
   const modelChanges = Object.keys(state.changes).length;
   const changed = unsaved();
@@ -389,7 +386,7 @@ function actionsBar() {
     el("button", { id: "save", class: changed ? "unsaved" : null, onclick: saveVersion, disabled: changed === 0 }, "Save version"),
     el("button", { id: "publish", onclick: publishVersion, disabled: !canPublish,
       title: canPublish ? "Make the last saved version available on the Simulation page"
-        : problems.length ? "Fix the problems on the Decisions tab first"
+        : problems.length ? "Fix the problems listed under Decisions, in the bar on the left, first"
         : "Save your changes first; already-published versions can't be published again" }, "Publish"),
     el("button", { class: "primary", id: "run", onclick: startRun }, "▶ Run"),
     state.tab === "model" && Object.keys(state.changes).some(p => !state.written.has(p)) && !state.offer
@@ -717,9 +714,9 @@ function openPanelOnDoubleClick(e) {
   if (e.detail >= 2 && state.panelClosed) setPanel(true, false);
 }
 
-// --- side panels: components, definitions and recent runs ----------------------------------
+// --- side panels: components, definitions, decisions and recent runs --------------------------
 
-/** The open panel ("components", "definitions", "runs" or null), remembered in this browser. At first,
+/** The open panel ("components", "definitions", "decisions", "runs" or null), remembered in this browser. At first,
  *  Components on a wide screen; none on a phone, where the panel covers the diagram. */
 state.side = (() => {
   const first = matchMedia("(max-width: 760px)").matches ? null : "components";
@@ -727,9 +724,24 @@ state.side = (() => {
 })();
 
 function toggleSide(name) {
-  state.side = state.side === name ? null : name;
+  showSide(state.side === name ? null : name);
+}
+
+function showSide(name) {
+  state.side = name;
   try { localStorage.setItem("modeling.side", state.side || ""); } catch { /* not remembered */ }
   renderSide();
+}
+
+/** Picking a definition or a decision in the bar on the left: its editor opens in the panel on
+ *  the right, which shows only with the diagram. On a phone the bar covers the diagram, so it closes. */
+function pickInPanel(selected) {
+  if (matchMedia("(max-width: 760px)").matches) state.side = null;
+  state.selected = selected;
+  state.connect = null;
+  // Its editor has nowhere else to show.
+  if (state.panelClosed) setPanel(true, false);
+  if (state.tab !== "model") { state.tab = "model"; render(); } else renderEditor();
 }
 
 for (const b of document.querySelectorAll(".activity button")) b.addEventListener("click", () => toggleSide(b.dataset.side));
@@ -747,6 +759,14 @@ function renderSide() {
   const definitions = document.getElementById("side-definitions");
   definitions.hidden = state.side !== "definitions";
   definitions.replaceChildren(...definitionsPanel());
+  const decisions = document.getElementById("side-decisions");
+  decisions.hidden = state.side !== "decisions";
+  decisions.replaceChildren(...decisionsPanel());
+  // Problems that stop publishing show on the icon too, whichever panel is open.
+  const problems = (state.exposed?.decision_problems || []).length;
+  const icon = document.getElementById("show-decisions");
+  icon.classList.toggle("alert", problems > 0);
+  icon.title = problems ? "Decisions: fix the problems listed here before publishing" : "Decisions: what the Simulation page lets people change";
 }
 
 /** What the model defines once and objects use: [id, title, names in the model, editor].
@@ -784,14 +804,7 @@ function definitionsPanel() {
       return el("button", {
         id: `define-${id}`, class: state.selected?.definition === id ? "component current" : "component",
         disabled: tree ? null : true,
-        onclick: () => {
-          if (matchMedia("(max-width: 760px)").matches) state.side = null;
-          state.selected = { definition: id };
-          state.connect = null;
-          // A definition's editor has nowhere else to show.
-          if (state.panelClosed) setPanel(true, false);
-          if (state.tab !== "model") { state.tab = "model"; render(); } else renderEditor();
-        },
+        onclick: () => pickInPanel({ definition: id }),
       }, el("b", {}, title()), el("span", {}, list.length ? list.join(", ") : "none yet"),
         otherTerm(id) ? el("span", { class: "term" }, otherTerm(id)) : null);
     }),
@@ -1568,6 +1581,13 @@ async function dataSaved(ok, data, text) {
 function panel(tree) {
   if (!state.selected) state.selected = { ...EXPERIMENT };
   const sel = state.selected;
+  if (sel.decision !== undefined || sel.results) {
+    if (sel.results) return resultsEditor();
+    if (state.draft?.decisions[sel.decision]) return decisionEditor(sel.decision);
+    state.selected = { ...EXPERIMENT };
+    renderSide();
+    return panel(tree);
+  }
   if (sel.definition) {
     const [, title, , editor] = DEFINITIONS.find(([id]) => id === sel.definition);
     return el("div", { class: "definition" }, el("h3", {}, title()),
@@ -3170,7 +3190,7 @@ function failures(tree, p) {
     el("button", { onclick: add }, "Add a failure"));
 }
 
-// --- what the Simulation page offers: the Decisions tab -------------------------------------------
+// --- what the Simulation page offers: decisions and the results shown --------------------------
 
 /** A number as the model writes it: `2`, or `8 m`. */
 function parseNumber(value) {
@@ -3186,8 +3206,8 @@ function exposeButton(label, path, value, placeholder) {
   if (path.startsWith("experiment.") || !state.draft) return null;
   const existing = numberDecisionAt(path);
   if (existing) {
-    return el("button", { class: "expose on", onclick: () => { state.tab = "decisions"; render(); },
-      title: "This is a decision on the Simulation page; set its limits on the Decisions tab" }, `⚑ Decision: ${existing[1].label}`);
+    return el("button", { class: "expose on", onclick: () => showDecision(existing[0]),
+      title: "This is a decision on the Simulation page: click to set its limits" }, `⚑ Decision: ${existing[1].label}`);
   }
   const parsed = parseNumber(value ?? (placeholder ? parseFloat(placeholder) : undefined));
   if (!parsed || Number.isNaN(parsed.n)) return null;
@@ -3215,7 +3235,7 @@ function exposeNumber(label, path, value, { n, unit }) {
   if (unit) decision.unit = unit;
   const id = slug(`${object} ${label.replace(/\(.*\)/, "")}`, Object.keys(state.draft.decisions));
   state.draft.decisions[id] = decision;
-  state.tab = "decisions";
+  showDecision(id, false);
   state.message = { kind: "ok", text: `“${decision.label}” is now a decision on the Simulation page. Check its name and limits, then save a version.` };
   scheduleCheck();
   render();
@@ -3268,62 +3288,133 @@ function confirmOffer() {
   decision.choices[optionId] = { label: optionLabel, changes: clone(offered) };
   for (const path of Object.keys(offered)) delete state.changes[path];
   state.offer = null;
-  state.tab = "decisions";
+  showDecision(id, false);
   state.message = { kind: "ok", text: `“${optionLabel}” is now an option of “${decision.label}”. The model is back as it was. Save a version to keep this.` };
   scheduleCheck();
   render();
 }
 
-function renderDecisions(content) {
+/** Selects a decision: its editor opens in the panel on the right and the Decisions list on the
+ *  left (on a wide screen), so a new one is seen where it lives. */
+function showDecision(id, draw = true) {
+  if (!matchMedia("(max-width: 760px)").matches && state.side !== "decisions") showSide("decisions");
+  state.selected = { decision: id };
+  state.tab = "model";
+  if (state.panelClosed) setPanel(true, false);
+  if (draw) render();
+}
+
+/** "1 to 3", "0.25 to 1 m/s" or "As it is now · Faster crew". */
+function decisionSummary(dec) {
+  if (dec.choices) return Object.values(dec.choices).map(c => c.label).join(" · ");
+  const n = v => v === undefined || v === null || v === "" ? "?" : String(Math.round(Number(v) * 1e6) / 1e6);
+  return `${n(dec.min)} to ${n(dec.max)}${dec.unit ? " " + dec.unit : ""}`;
+}
+
+/** The results shown on the Simulation page: the project's, or the defaults. */
+function shownResults() {
+  return state.draft.results.length ? state.draft.results : state.exposed?.results || [];
+}
+
+/** The bar on the left's list of what the Simulation page offers: each decision, then the
+ *  results shown. Each opens its editor in the panel on the right. */
+function decisionsPanel() {
   const d = state.draft;
+  const ready = Boolean(state.baseTree && d);
   const problems = state.exposed?.decision_problems || [];
-  const editDecision = (id, f) => { f(d.decisions[id]); scheduleCheck(); renderEditor(); };
-  const text = (value, onchange, attrs = {}) => el("input", { value: value ?? "", onchange: e => onchange(e.target.value), ...attrs });
-  const num = (value, onchange, attrs = {}) => el("input", { type: "number", step: "any", value: value ?? "", onchange: e => onchange(e.target.value === "" ? undefined : Number(e.target.value)), ...attrs });
+  const item = (id, selected, current, title, about) => el("button", {
+    id, class: current ? "component current" : "component", disabled: ready ? null : true,
+    onclick: () => pickInPanel(selected),
+  }, el("b", {}, title), el("span", {}, about));
+  const decisions = ready ? Object.entries(d.decisions) : [];
+  const results = ready ? shownResults() : [];
+  return [
+    el("h2", {}, "Decisions"),
+    problems.length ? el("div", { class: "status", id: "decision-problems" }, "Fix these before publishing:",
+      el("ul", {}, problems.map(p => el("li", {}, p)))) : null,
+    ...decisions.map(([id, dec]) => item(`decision-${id}`, { decision: id }, state.selected?.decision === id, dec.label, decisionSummary(dec))),
+    ready && !decisions.length
+      ? el("p", { class: "hint" }, "None yet. Under a number in the properties, click “⚑ Make this a decision”; or change the model and click “Offer as an option…”.")
+      : null,
+    el("h3", {}, "Shown with them"),
+    item("decision-results", { results: true }, Boolean(state.selected?.results), "Results shown",
+      results.length ? results.map(r => r.label).join(" · ") : "none"),
+    el("p", { class: "hint" }, "What people can change on the Simulation page, once a version is published, and the results they compare."),
+  ].filter(Boolean);
+}
+
+/** A decision in the panel on the right: its name, explanation, and range or options. */
+function decisionEditor(id) {
+  const d = state.draft;
+  const dec = d.decisions[id];
+  const edit = f => { f(dec); scheduleCheck(); renderEditor(); };
+  const field = (label, forId, control) => el("div", { class: "field" }, el("label", { for: forId }, label), control);
+  const num = (key, label, attrs = {}) => field(label, `f-decision-${key}`, el("input", {
+    id: `f-decision-${key}`, type: "number", step: "any", value: dec[key] ?? "", ...attrs,
+    onchange: e => edit(x => { if (e.target.value === "") delete x[key]; else x[key] = Number(e.target.value); }),
+  }));
   const show = v => typeof v === "string" ? v : JSON.stringify(v);
-
-  const decisionCards = Object.entries(d.decisions).map(([id, dec]) => {
-    let body;
-    if (dec.choices) {
-      const options = Object.entries(dec.choices);
-      body = el("div", { class: "options" }, ...options.map(([cid, c], i) => el("div", { class: "option" },
+  const remove = () => {
+    delete d.decisions[id];
+    state.selected = { ...EXPERIMENT };
+    scheduleCheck();
+    renderEditor();
+  };
+  let body;
+  if (dec.choices) {
+    const options = Object.entries(dec.choices);
+    body = [
+      el("div", { class: "group-title", style: "margin-top: 14px" }, "Options"),
+      el("div", { class: "options" }, ...options.map(([cid, c], i) => el("div", { class: "option" },
         el("div", { class: "row" },
-          text(c.label, v => editDecision(id, x => { x.choices[cid].label = v; }), { "aria-label": "Option name" }),
+          el("input", { value: c.label ?? "", "aria-label": "Option name", onchange: e => edit(x => { x.choices[cid].label = e.target.value; }) }),
           i === 0 ? el("span", { class: "pill" }, "current setup")
-            : el("button", { class: "link danger", onclick: () => editDecision(id, x => { delete x.choices[cid]; }) }, "Remove")),
+            : el("button", { class: "link danger", onclick: () => edit(x => { delete x.choices[cid]; }) }, "Remove")),
         i === 0 ? el("p", { class: "hint", style: "margin: 2px 0 0" }, "The model as it is.")
-          : el("ul", { class: "changes" }, ...Object.entries(c.changes || {}).map(([path, v]) => el("li", {}, el("code", {}, path), " → ", el("code", {}, show(v))))))),
-      el("p", { class: "hint", style: "margin: 4px 0 0" }, "To add an option, make the changes on the Model tab, then click “Offer as an option…”."));
-    } else {
-      body = el("div", {},
-        el("p", { class: "hint", style: "margin: 0 0 8px" }, "Sets ", el("code", {}, dec.path), dec.unit ? ` (in ${dec.unit})` : ""),
-        el("div", { class: "row" },
-          el("div", { class: "field" }, el("label", {}, "Lowest"), num(dec.min, v => editDecision(id, x => { x.min = v; }), { "data-bound": `${id}.min` })),
-          el("div", { class: "field" }, el("label", {}, "Highest"), num(dec.max, v => editDecision(id, x => { x.max = v; }), { "data-bound": `${id}.max` })),
-          el("div", { class: "field" }, el("label", {}, "In steps of (optional)"), num(dec.step, v => editDecision(id, x => { if (v === undefined) delete x.step; else x.step = v; })))));
-    }
-    return el("div", { class: "card decision-edit", "data-decision-id": id },
-      el("div", { class: "row", style: "align-items: center" },
-        text(dec.label, v => editDecision(id, x => { x.label = v; }), { class: "title-input", "aria-label": "Decision name" }),
-        el("button", { class: "link danger", style: "flex: 0", onclick: () => { delete d.decisions[id]; scheduleCheck(); renderEditor(); } }, "Delete")),
-      el("div", { class: "field", style: "margin-top: 8px" }, el("label", {}, "Explanation (optional)"),
-        text(dec.description, v => editDecision(id, x => { if (v.trim()) x.description = v; else delete x.description; }))),
-      body);
-  });
+          : el("ul", { class: "changes" }, ...Object.entries(c.changes || {}).map(([path, v]) => el("li", {}, el("code", {}, path), " → ", el("code", {}, show(v)))))))),
+      el("p", { class: "hint" }, "To add an option, change the model, then click “Offer as an option…” above the diagram."),
+    ];
+  } else {
+    body = [
+      el("p", { class: "hint", style: "margin: 4px 0 10px" }, "Sets ", el("code", {}, dec.path), dec.unit ? ` (in ${dec.unit})` : ""),
+      el("div", { class: "row" },
+        num("min", "Lowest", { "data-bound": `${id}.min` }),
+        num("max", "Highest", { "data-bound": `${id}.max` })),
+      num("step", "In steps of (optional)"),
+    ];
+  }
+  return el("div", { class: "definition decision", "data-decision-id": id },
+    el("h3", {}, dec.label),
+    el("div", { class: "kind" }, dec.choices ? "Decision · options" : "Decision · a number"),
+    el("div", { class: "field" },
+      el("label", { for: "f-decision-label" }, "Name"),
+      el("div", { class: "row" },
+        el("input", { id: "f-decision-label", value: dec.label ?? "", onchange: e => { if (e.target.value.trim()) edit(x => { x.label = e.target.value.trim(); }); } }),
+        el("button", { style: "flex: 0", onclick: remove, title: `Delete the decision ${dec.label}; the model stays as it is` }, "Delete"))),
+    field("Explanation (optional)", "f-decision-description", el("textarea", {
+      id: "f-decision-description", rows: 3,
+      onchange: e => edit(x => { if (e.target.value.trim()) x.description = e.target.value; else delete x.description; }),
+    }, dec.description ?? "")),
+    ...body);
+}
 
+/** The results the Simulation page shows for each scenario, in the panel on the right. */
+function resultsEditor() {
+  const d = state.draft;
   const measures = state.detail.measures || [];
-  const resultLabel = m => `${m.object} · ${m.measure}`;
-  const resultsEditor = d.results.length
-    ? el("div", { class: "results-edit" }, ...d.results.map((r, i) => el("div", { class: "row result-row" },
-        text(r.label, v => { r.label = v; scheduleCheck(); renderEditor(); }, { "aria-label": "Result name" }),
-        el("span", { class: "hint", style: "margin: 0; align-self: center" }, `${r.object} · ${r.measure}`),
-        el("select", { onchange: e => { if (e.target.value === "neither") delete r.better; else r.better = e.target.value; scheduleCheck(); renderEditor(); } },
+  const changed = () => { scheduleCheck(); renderEditor(); };
+  const rows = d.results.length
+    ? el("div", { class: "options results-edit" }, ...d.results.map((r, i) => el("div", { class: "option result-row" },
+        el("div", { class: "row" },
+          el("input", { value: r.label ?? "", "aria-label": "Result name", onchange: e => { r.label = e.target.value; changed(); } }),
+          el("button", { class: "link danger", onclick: () => { d.results.splice(i, 1); changed(); } }, "Remove")),
+        el("p", { class: "hint", style: "margin: 4px 0 6px" }, `${r.object} · ${r.measure}`),
+        el("select", { "aria-label": `Which way is better for ${r.label}`, onchange: e => { if (e.target.value === "neither") delete r.better; else r.better = e.target.value; changed(); } },
           ...[["higher", "higher is better"], ["lower", "lower is better"], ["neither", "neither"]].map(([v, l]) =>
-            el("option", { value: v, selected: (r.better || "neither") === v ? true : null }, l))),
-        el("button", { class: "link danger", style: "flex: 0", onclick: () => { d.results.splice(i, 1); scheduleCheck(); renderEditor(); } }, "Remove"))))
-    : el("p", { class: "hint", style: "margin: 0" }, "The Simulation page shows the defaults: ",
+            el("option", { value: v, selected: (r.better || "neither") === v ? true : null }, l))))))
+    : el("p", { class: "hint", style: "margin: 0" }, "The defaults: ",
         (state.exposed?.results || []).map(r => r.label).join(" · ") || "nothing", ".");
-  const addResult = el("select", {
+  const add = el("select", {
     id: "add-result",
     onchange: e => {
       const m = measures[Number(e.target.value)];
@@ -3332,44 +3423,14 @@ function renderDecisions(content) {
       const better = m.measure === "throughput" ? "higher" : ["time in system", "blocked", "failed", "full", "lost", "cost", "total cost", "cost per part"].includes(m.measure) ? "lower" : undefined;
       const label = m.object_type === "model" ? say(m.measure.charAt(0).toUpperCase() + m.measure.slice(1)) : `${m.object} ${m.measure}`;
       d.results.push({ label, object: m.object, measure: m.measure, ...(better ? { better } : {}) });
-      scheduleCheck();
-      renderEditor();
+      changed();
     },
-  }, el("option", { value: "" }, "+ Add a result…"), ...measures.map((m, i) => el("option", { value: i }, resultLabel(m))));
-
-  content.replaceChildren(...[
-    actionsBar(),
-    statusBox(),
-    problems.length ? el("div", { class: "status", id: "decision-problems" }, "Fix these before publishing:", el("ul", {}, problems.map(p => el("li", {}, p)))) : null,
-    el("div", { class: "editor", style: "margin-top: 14px" },
-      el("div", { class: "stack" },
-        el("div", {},
-          el("h3", { class: "section-title", style: "margin-top: 0" }, "Decisions"),
-          decisionCards.length ? el("div", { class: "stack" }, ...decisionCards)
-            : el("p", { class: "hint" }, "None yet. On the Model tab, click “⚑ Make this a decision” under a number, or make changes and click “Offer as an option…”.")),
-        el("div", { class: "card" },
-          el("h3", { class: "card-title" }, "Results shown"),
-          resultsEditor,
-          el("div", { class: "field", style: "margin: 10px 0 0" }, addResult))),
-      el("div", { class: "card", id: "simulation-preview" },
-        el("h3", { class: "card-title" }, "Preview of the Simulation page"),
-        el("p", { class: "hint", style: "margin: 0 0 10px" }, "On the Simulation page, once you publish."),
-        previewDecisions(state.exposed?.decisions || []),
-        el("p", { class: "hint" }, "They read: ", (state.exposed?.results || []).map(r => r.label).join(" · ") || "nothing"))),
-  ].filter(Boolean));
-}
-
-function previewDecisions(decisions) {
-  if (!decisions.length) return el("p", { class: "hint", style: "margin: 0" }, "Nothing to change: the Simulation page can only run the model as published.");
-  const number = n => String(Math.round(n * 1e6) / 1e6);
-  const value = (dec, v) => dec.kind === "choice" ? (dec.choices.find(c => c.id === v)?.label ?? v) : `${number(v)}${dec.unit ? " " + dec.unit : ""}`;
-  return el("dl", { class: "decisions" }, ...decisions.flatMap(dec => [
-    el("dt", {}, dec.label, dec.description ? el("span", { class: "sub" }, dec.description) : null),
-    el("dd", {}, el("span", { class: "now" }, "Now: "), dec.current === null ? "?" : value(dec, dec.current),
-      el("span", { class: "sub" }, dec.kind === "choice"
-        ? `or: ${dec.choices.slice(1).map(c => c.label).join(" · ")}`
-        : `can be ${value(dec, dec.min)} to ${value(dec, dec.max)}`)),
-  ]));
+  }, el("option", { value: "" }, "+ Add a result…"), ...measures.map((m, i) => el("option", { value: i }, `${m.object} · ${m.measure}`)));
+  return el("div", { class: "definition", id: "results-shown" },
+    el("h3", {}, "Results shown"),
+    el("div", { class: "kind" }, "On the Simulation page, for each scenario"),
+    rows,
+    el("div", { class: "field", style: "margin-top: 10px" }, add));
 }
 
 // --- documentation ---------------------------------------------------------------------------
