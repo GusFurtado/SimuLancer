@@ -528,6 +528,42 @@ fn collect_selected(spec: &Spec, outputs: &Outputs, results: &[ReplicationResult
                 r.sinks[i].time_in_system.mean()
             });
         }
+        // Where the time went (Arena's VA, NVA, transfer and wait times),
+        // once a server is marked as adding value.
+        if spec.servers.iter().any(|s| s.value_added) {
+            let mean =
+                |t: &simulancer_engine::results::Tally| if t.count > 0 { t.mean() } else { 0.0 };
+            add("sink", &s.name, "value-added time", Unit::Seconds, &|r| {
+                mean(&r.sinks[i].value_added)
+            });
+            add(
+                "sink",
+                &s.name,
+                "other processing time",
+                Unit::Seconds,
+                &|r| mean(&r.sinks[i].other_processing),
+            );
+            add("sink", &s.name, "travel time", Unit::Seconds, &|r| {
+                mean(&r.sinks[i].travel)
+            });
+            add("sink", &s.name, "waiting time", Unit::Seconds, &|r| {
+                let k = &r.sinks[i];
+                (mean(&k.time_in_system)
+                    - mean(&k.value_added)
+                    - mean(&k.other_processing)
+                    - mean(&k.travel))
+                .max(0.0)
+            });
+            add("sink", &s.name, "value-added share", Unit::Fraction, &|r| {
+                let k = &r.sinks[i];
+                let total = mean(&k.time_in_system);
+                if total > 0.0 {
+                    mean(&k.value_added) / total
+                } else {
+                    0.0
+                }
+            });
+        }
         // With several part types arriving here, the same per type.
         let arriving: Vec<usize> = (0..spec.entities.len())
             .filter(|&e| types_at.sinks[i][e])

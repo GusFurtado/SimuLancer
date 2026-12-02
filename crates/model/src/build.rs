@@ -807,6 +807,7 @@ pub(crate) fn build(raw: RawModel, data: &dyn DataFiles) -> Result<Model, Vec<Di
                 needs,
                 takes,
                 gives_back,
+                value_added: s.value_added,
                 schedule,
                 kind,
                 failures,

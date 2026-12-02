@@ -535,6 +535,9 @@ pub struct Server {
     /// Resources (indices into [`Spec::resources`]) whose units a part
     /// carries that it gives back when its processing here finishes.
     pub gives_back: Vec<usize>,
+    /// Its processing adds value (Arena's VA time); otherwise it's
+    /// processing that doesn't (NVA).
+    pub value_added: bool,
     /// Index into [`Spec::schedules`]; `None` works all the time.
     pub schedule: Option<usize>,
     /// One part at a time, batches, or assembly.

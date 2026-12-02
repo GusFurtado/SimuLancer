@@ -11,6 +11,67 @@ const OBJECT_SIZE = 1.2;
 /** Part type colors: --type-0 ... --type-5 in common.css. */
 const TYPE_COLORS = 6;
 
+// --- terms from another tool (issue #88) ---------------------------------------
+
+/** What Arena and Simio call SimuLancer's concepts, from the concept maps in
+ *  docs/why/arena.md and docs/why/simio.md. Shown next to SimuLancer's own words,
+ *  never instead of them, so the docs and the model file always match the page. */
+const OTHER_TERMS = {
+  arena: {
+    name: "Arena",
+    sources: "Create", servers: "Process", sinks: "Dispose",
+    conveyors: "Conveyor", queues: "Queue", transports: "Transporter, Transport",
+    "part-types": "Entity types", attributes: "Attributes", variables: "Variables",
+    resources: "Resources", vehicles: "Transporters", schedules: "Schedules",
+    measures: "Record, Statistic", experiment: "Run Setup",
+  },
+  simio: {
+    name: "Simio",
+    sources: "Source", servers: "Server", sinks: "Sink",
+    conveyors: "Conveyor, Path", queues: "Connector", transports: "Vehicle on a path",
+    "part-types": "ModelEntity types", attributes: "Entity states", variables: "Model states",
+    resources: "Resource, Worker", vehicles: "Vehicle", schedules: "Work schedules",
+    measures: "Tally, state statistics", experiment: "Run setup",
+  },
+};
+const TERMS_KEY = "simulancer.terms";
+
+function termsTool() {
+  try { return OTHER_TERMS[localStorage.getItem(TERMS_KEY)] ? localStorage.getItem(TERMS_KEY) : ""; } catch { return ""; }
+}
+
+/** "Arena: Create" for a concept (`sources`, `measures`...), or null when no other tool's terms are shown. */
+function otherTerm(key) {
+  const tool = OTHER_TERMS[termsTool()];
+  return tool?.[key] ? `${tool.name}: ${tool[key]}` : null;
+}
+
+// The theme picker's last section: whose terms to show alongside.
+THEME.section?.((pop, refill) => {
+  const title = document.createElement("div");
+  title.className = "theme-pop__title";
+  title.style.marginTop = "10px";
+  title.textContent = "Also show the terms of";
+  const modes = document.createElement("div");
+  modes.className = "theme-pop__modes";
+  for (const [id, name] of [["", "None"], ["arena", "Arena"], ["simio", "Simio"]]) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = name;
+    b.dataset.terms = id || "none";
+    const on = termsTool() === id;
+    if (on) b.className = "is-active";
+    b.setAttribute("aria-pressed", String(on));
+    b.addEventListener("click", () => {
+      try { id ? localStorage.setItem(TERMS_KEY, id) : localStorage.removeItem(TERMS_KEY); } catch { /* private mode */ }
+      document.dispatchEvent(new CustomEvent("termschange"));
+      refill();
+    });
+    modes.append(b);
+  }
+  pop.append(title, modes);
+});
+
 // --- helpers -----------------------------------------------------------------
 
 function el(tag, attrs = {}, ...children) {

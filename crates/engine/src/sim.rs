@@ -117,6 +117,16 @@ struct Part {
     carrying: [u32; MAX_CARRIED],
     /// When its clock started for each time-between measure.
     starts: Starts,
+    /// Seconds spent so far: processing that adds value, other processing,
+    /// and traveling on conveyors and transports.
+    spent: Spent,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Spent {
+    value_added: f64,
+    other_processing: f64,
+    travel: f64,
 }
 
 /// The conveyor a waiting part will leave on; `None` means any output with
@@ -548,6 +558,8 @@ struct Sim<'a, O: Observer> {
     sink_times: Vec<Tally>,
     /// Per sink, per part type: parts that exited and their times in system.
     sink_by_type: Vec<Vec<(u64, Tally)>>,
+    /// Per sink: value-added, other processing and travel time of exited parts.
+    sink_spent: Vec<[Tally; 3]>,
     totals: Totals,
     /// The model's own measures.
     measuring: Tracker<'a>,
@@ -797,6 +809,7 @@ impl<'a, O: Observer> Sim<'a, O> {
             sink_exited: vec![0; spec.sinks.len()],
             sink_times: vec![Tally::default(); spec.sinks.len()],
             sink_by_type: vec![vec![(0, Tally::default()); spec.entities.len()]; spec.sinks.len()],
+            sink_spent: vec![Default::default(); spec.sinks.len()],
             totals: Totals::default(),
             measuring: Tracker::new(spec, stream("measures".to_string())),
             variables: spec.variables.iter().map(|v| v.initial).collect(),
@@ -1074,6 +1087,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                     attributes: self.default_attributes,
                     carrying: [0; MAX_CARRIED],
                     starts: NO_STARTS,
+                    spent: Spent::default(),
                 };
                 self.next_part += 1;
                 self.totals.created += 1;
@@ -1174,6 +1188,7 @@ impl<'a, O: Observer> Sim<'a, O> {
             attributes: self.default_attributes,
             carrying: [0; MAX_CARRIED],
             starts: NO_STARTS,
+            spent: Spent::default(),
         };
         self.next_part += 1;
         self.sources[source].created += 1;
@@ -1867,6 +1882,13 @@ impl<'a, O: Observer> Sim<'a, O> {
         let mut head = state.belt.pop_front().expect("head exists");
         state.departed_total += 1;
         let time = (now - head.entered).as_secs_f64();
+        // Traveling: the belt's length at its speed, or a vehicle's trip; the
+        // rest of the time on it (stopped, queued) is waiting.
+        head.part.spent.travel += match c.transport_by() {
+            Some((fleet, distance)) => distance / self.spec.vehicles[fleet].speed,
+            None if c.is_queue() => 0.0,
+            None => (c.length / c.speed).min(time),
+        };
         state.time.add(time);
         state.time_by_type[head.part.entity].add(time);
         if let Some(times) = &mut state.times {
@@ -2309,8 +2331,10 @@ impl<'a, O: Observer> Sim<'a, O> {
                             }
                             sum
                         }),
-                        // Its measures' clocks, like its attributes, are the keeper's.
+                        // Its measures' clocks, like its attributes, are the keeper's,
+                        // and so is the time it has spent.
                         starts: keeper.starts,
+                        spent: keeper.spent,
                     };
                     self.next_part += 1;
                     self.totals.assembled += 1;
@@ -2587,11 +2611,20 @@ impl<'a, O: Observer> Sim<'a, O> {
         self.mark_server(server);
         let spec = &self.spec.servers[server];
         let Slot::Busy {
-            mut part, holds, ..
+            mut part,
+            holds,
+            total,
+            ..
         } = self.servers[server].slots[slot]
         else {
             unreachable!("a current ProcessDone event belongs to a busy slot");
         };
+        // Setup and processing; time suspended by a failure is waiting.
+        if spec.value_added {
+            part.spent.value_added += total.as_secs_f64();
+        } else {
+            part.spent.other_processing += total.as_secs_f64();
+        }
         if holds {
             for &(r, units) in &spec.needs {
                 self.resources[r].in_use -= units;
@@ -2642,6 +2675,7 @@ impl<'a, O: Observer> Sim<'a, O> {
                             attributes: part.attributes,
                             carrying: [0; MAX_CARRIED],
                             starts: part.starts,
+                            spent: part.spent,
                         };
                         self.next_part += 1;
                         self.observer.record(
@@ -2844,6 +2878,10 @@ impl<'a, O: Observer> Sim<'a, O> {
         self.totals.exited += 1;
         let time = (self.now - part.created).as_secs_f64();
         self.sink_times[sink].add(time);
+        let spent = &mut self.sink_spent[sink];
+        spent[0].add(part.spent.value_added);
+        spent[1].add(part.spent.other_processing);
+        spent[2].add(part.spent.travel);
         let by_type = &mut self.sink_by_type[sink][part.entity];
         by_type.0 += 1;
         by_type.1.add(time);
@@ -3132,6 +3170,9 @@ impl<'a, O: Observer> Sim<'a, O> {
         self.sink_times
             .iter_mut()
             .for_each(|t| *t = Tally::default());
+        self.sink_spent
+            .iter_mut()
+            .for_each(|s| *s = Default::default());
         for types in &mut self.sink_by_type {
             types.iter_mut().for_each(|t| *t = (0, Tally::default()));
         }
@@ -3242,7 +3283,8 @@ impl<'a, O: Observer> Sim<'a, O> {
                 .iter()
                 .zip(&self.sink_times)
                 .zip(&self.sink_by_type)
-                .map(|((&exited, times), by_type)| SinkResult {
+                .zip(&self.sink_spent)
+                .map(|(((&exited, times), by_type), spent)| SinkResult {
                     exited,
                     time_in_system: times.clone(),
                     by_type: by_type
@@ -3252,6 +3294,9 @@ impl<'a, O: Observer> Sim<'a, O> {
                             time_in_system: times.clone(),
                         })
                         .collect(),
+                    value_added: spent[0].clone(),
+                    other_processing: spent[1].clone(),
+                    travel: spent[2].clone(),
                 })
                 .collect(),
             lines: self

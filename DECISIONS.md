@@ -365,6 +365,28 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 - `docs/from-arena.md`: Arena's words, Basic Process and data modules, Advanced Process and Transfer, and reports, each mapped to SimuLancer or marked *Not yet*, plus the gaps a migrating modeler hits first (logic modules and global variables, non-accumulating conveyors, custom statistics, VA/NVA and costs, file I/O) and how to move a model over (rebuild, then compare intervals).
 - Only Arena so far; the other tools follow the same table once Arena's page has been read by someone who uses it. Steps 2 to 4 (vocabulary setting, report categories, importers) wait on that.
 
+## Value-added time and other tools' terms (2026-12-01, issue #88, steps 2 and 3)
+
+On 2026-12-01 the user asked for both remaining steps of #88 that don't need an exported model: the VA/NVA report and the vocabulary setting. Importers (step 4) still need a real exported Arena or Simio model to test against.
+
+- **`value_added: true` on a server.** Each part adds up what its time went to:
+  - processing at value-adding servers: setup and process time, from `total`;
+  - other processing;
+  - travel: a conveyor's length at its speed (capped at the time on it), or a transport's distance at its fleet's speed.
+  
+  Waiting is the rest of its time in system: queues, blocking, resources, a failure that suspended it, loading and unloading.
+  - Sinks keep a tally of each for the parts that exit after warm-up.
+  - An assembled part keeps the keeper's times (like its clock and attributes), and split parts inherit the original's.
+  - The rows (*value-added time*, *other processing time*, *travel time*, *waiting time*, *value-added share*) exist only once a server is marked, so every other model's results and report are unchanged (pinned results don't move).
+- **Report:** *Where the parts' time goes* draws one stacked bar per sink, styled like *Where each server's time goes*. The colors reuse that section's validated slots plus its neutral for waiting: value-added green (`--failed`'s), other processing blue, travel orange, waiting gray.
+- **Modeling page:** an *Adds value* checkbox in a server's Process section.
+- **Other tools' terms:**
+  - The theme picker (the user's preferences live there) gets *Also show the terms of: None · Arena · Simio*, kept in `localStorage` (`simulancer.terms`).
+  - With a tool picked, the Modeling page shows that tool's term under each component and definition, and after an object's or definition's kind ("Server · Arena: Process").
+  - The terms come from the concept maps in `docs/why/`.
+  - The terms are shown **next to** SimuLancer's words, never instead: the docs, the model file and error messages keep one vocabulary. This is the issue's "lighter option".
+  - `theme.js` gained `THEME.section(add)` so a page can add a section to the picker; `common.js` adds this one.
+
 ## Non-accumulating conveyors (2026-11-27, issue #103, first part)
 
 - `type: non_accumulating` on a conveyor (the key already existed with `accumulating` as its only value). When the head reaches the end, the belt's `stopped_at` is set; positions are computed as if time stopped there (parts put on since don't move), and when the head leaves, every part's baseline moves to now and the belt runs again. If the next object takes the head at once, nothing changes.

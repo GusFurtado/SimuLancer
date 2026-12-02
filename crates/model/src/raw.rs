@@ -594,6 +594,9 @@ pub struct RawServer {
     pub sets: OrderedMap<Spanned<Scalar>>,
     /// Signals sent when a part's processing finishes.
     pub signals: Option<Spanned<RawNames>>,
+    /// Its processing adds value (for the value-added time results).
+    #[serde(default)]
+    pub value_added: bool,
     /// Cost rates per unit of capacity.
     pub cost: Option<RawCost>,
 }

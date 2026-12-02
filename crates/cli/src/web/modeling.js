@@ -792,7 +792,8 @@ function definitionsPanel() {
           if (state.panelClosed) setPanel(true, false);
           if (state.tab !== "model") { state.tab = "model"; render(); } else renderEditor();
         },
-      }, el("b", {}, title()), el("span", {}, list.length ? list.join(", ") : "none yet"));
+      }, el("b", {}, title()), el("span", {}, list.length ? list.join(", ") : "none yet"),
+        otherTerm(id) ? el("span", { class: "term" }, otherTerm(id)) : null);
     }),
     el("p", { class: "hint" }, "Defined once for the whole model; sources, servers and connections use them. The experiment says how the model runs."),
   ];
@@ -808,17 +809,17 @@ function componentsPanel() {
     if (state.tab !== "model") { state.tab = "model"; render(); }
     f();
   };
-  const item = (id, name, about, onclick, extra = {}) => el("button", { id, class: "component", onclick, disabled: ready ? null : true, title: about, ...extra },
-    el("b", {}, name), el("span", {}, about));
+  const item = (id, name, about, onclick, extra = {}, term = null) => el("button", { id, class: "component", onclick, disabled: ready ? null : true, title: about, ...extra },
+    el("b", {}, name), el("span", {}, about), term ? el("span", { class: "term" }, term) : null);
   // An object can be clicked (it goes beyond the others) or dragged onto the diagram.
   const add = (section, id, name, about) => item(id, name, about,
     e => { if (addDrag?.dropped) return; onModel(() => addObject(section))(e); },
-    { "data-add": section, onpointerdown: e => startAddDrag(e, section, name) });
+    { "data-add": section, onpointerdown: e => startAddDrag(e, section, name) }, otherTerm(section));
   const connect = (kind, id, name, about) => {
     const on = state.connect?.kind === kind;
     return item(id, on ? `${name}: connecting… (Esc)` : name, about,
       onModel(() => { state.connect = on ? null : { from: null, kind }; renderEditor(); }),
-      { class: on ? "component on" : "component", "aria-pressed": String(on) });
+      { class: on ? "component on" : "component", "aria-pressed": String(on) }, otherTerm(kind));
   };
   return [
     el("h2", {}, "Components"),
@@ -1569,13 +1570,14 @@ function panel(tree) {
   const sel = state.selected;
   if (sel.definition) {
     const [, title, , editor] = DEFINITIONS.find(([id]) => id === sel.definition);
-    return el("div", { class: "definition" }, el("h3", {}, title()), el("div", { class: "kind" }, "Definition"), editor(tree));
+    return el("div", { class: "definition" }, el("h3", {}, title()),
+      el("div", { class: "kind" }, "Definition", otherTerm(sel.definition) ? ` · ${otherTerm(sel.definition)}` : ""), editor(tree));
   }
   const node = tree[sel.section]?.[sel.name];
   if (!node) { state.selected = { ...EXPERIMENT }; renderSide(); return panel(tree); }
   const p = `${sel.section}.${sel.name}`;
   const kind = { sources: "Source", servers: "Server", conveyors: "Conveyor", queues: "Queue", transports: "Transport", sinks: "Sink" }[sel.section];
-  const header = [el("h3", {}, sel.name), el("div", { class: "kind" }, kind),
+  const header = [el("h3", {}, sel.name), el("div", { class: "kind" }, kind, otherTerm(sel.section) ? ` · ${otherTerm(sel.section)}` : ""),
     el("div", { class: "field" },
       el("label", { for: "f-name" }, "Name"),
       el("div", { class: "row" },
@@ -1625,6 +1627,7 @@ function panel(tree) {
             placeholder: node.batch ? `${node.batch} (one batch)` : "1 (default)", fixedOnly: !!node.batch,
             hint: say("Outside these periods it takes no new parts; one in process when its slot closes is finished first.") }),
           processTime(tree, p),
+          valueAddedField(p, node),
           changeoverField(tree, p),
           splitField(tree, p)),
         sec("resources", "Resources", { used: Object.keys(units).length > 0 || !!node.gives_back?.length,
@@ -1670,6 +1673,17 @@ function panel(tree) {
         : el("p", { class: "hint" }, say("Sinks take every part; there's nothing to set.")));
     }
   }
+}
+
+/** Whether a server's processing adds value: the report then splits each part's
+ *  time into value-added, other processing, travel and waiting (Arena's VA/NVA). */
+function valueAddedField(p, node) {
+  const path = `${p}.value_added`;
+  return el("div", { class: `field${isChanged(path) ? " changed" : ""}` },
+    el("label", { class: "check", title: say("The report shows, for each sink, how much of a part's time is spent at servers that add value, at other servers, traveling and waiting") },
+      el("input", { type: "checkbox", id: "f-value-added", checked: node.value_added ? true : null,
+        onchange: e => setChange(path, e.target.checked ? true : null) }),
+      say("Adds value (for the value-added time in the report)")));
 }
 
 /** The parts of a section's summary that are there, joined. */
@@ -3512,3 +3526,5 @@ if (state.project) {
   loadRuns();
 }
 setInterval(() => { if (state.runs.some(r => r.status === "queued" || r.status === "running")) loadRuns(); }, 2000);
+// Another tool's terms picked in the theme picker: show them now.
+document.addEventListener("termschange", () => { if (state.detail) { renderSide(); renderEditor(); } });

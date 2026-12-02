@@ -139,6 +139,12 @@ pub struct SinkResult {
     pub time_in_system: Tally,
     /// The same, per part type (indexed like [`crate::Spec::entities`]).
     pub by_type: Vec<TypeResult>,
+    /// Where each exited part's time went, in seconds: processing at
+    /// servers that add value, other processing, and traveling. The rest of
+    /// its time in system it waited.
+    pub value_added: Tally,
+    pub other_processing: Tally,
+    pub travel: Tally,
 }
 
 #[derive(Debug, Clone, PartialEq)]
