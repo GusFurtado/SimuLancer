@@ -28,7 +28,7 @@ use axum::{Json, Router};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use simulancer_model::{Diagnostic, Layout, Model, ScenarioError};
+use simulancer_model::{DataFiles, Diagnostic, Layout, Model, ScenarioError};
 use tower_http::compression::CompressionLayer;
 
 use crate::compare::compare_pair;
@@ -39,7 +39,7 @@ use crate::measures::{self, Measure};
 use crate::output::layout_json;
 use crate::plain;
 use crate::precision::KeyResult;
-use crate::projects::{self, DOCUMENTATION_FILE, PROJECT_FILE, ProjectFile, Projects};
+use crate::projects::{self, DATA_DIR, DOCUMENTATION_FILE, PROJECT_FILE, ProjectFile, Projects};
 use crate::roles::{Role, Roles, decider_may};
 use crate::runner::{self, RunOptions};
 use crate::scenarios::Scenarios;
@@ -156,12 +156,27 @@ fn restore(runs: &Path, projects: &Projects) -> (Vec<Job>, Vec<ComparisonJob>, u
     (jobs, comparisons, next)
 }
 
+/// Keeps the model a run ran, and the data files it read (under
+/// `inputs/`, at their paths), next to its results.
+fn write_model(dir: &Path, job: &Job) -> std::io::Result<()> {
+    fs::write(dir.join("model.yaml"), &job.model_text)?;
+    for (path, text) in &job.data {
+        let file = dir.join(RUN_INPUTS).join(path);
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(file, text)?;
+    }
+    Ok(())
+}
+
 /// A finished run as its `run.json`, model and results describe it.
 fn read_run(dir: &Path) -> Option<Job> {
     let stored: StoredRun =
         serde_json::from_str(&fs::read_to_string(dir.join(RUN_RECORD)).ok()?).ok()?;
     let model_text = fs::read_to_string(dir.join("model.yaml")).ok()?;
-    let model = simulancer_model::load_str(&model_text).ok()?;
+    let inputs = crate::files::DirData::in_dir(dir.join(RUN_INPUTS));
+    let model = simulancer_model::load_with_data(&model_text, &inputs).ok()?;
     let (measures, done) = match stored.status {
         Status::Done => (
             Some(Arc::new(read_measures(
@@ -181,6 +196,7 @@ fn read_run(dir: &Path) -> Option<Job> {
         model,
         layout: None,
         model_text,
+        data: Vec::new(),
         replications: stored.replications,
         total: stored.total,
         progress: Arc::new(AtomicU32::new(done)),
@@ -316,6 +332,16 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/v1/projects/{id}/check", post(check))
         .route("/api/v1/projects/{id}/save", post(save))
         .route("/api/v1/projects/{id}/publish", post(publish))
+        .route(
+            "/api/v1/projects/{id}/data",
+            get(list_data)
+                .post(add_data)
+                .layer(DefaultBodyLimit::max(FIT_LIMIT)),
+        )
+        .route(
+            "/api/v1/projects/{id}/data/{name}",
+            axum::routing::delete(delete_data),
+        )
         .route(
             "/api/v1/projects/{id}/scenarios",
             get(list_scenarios).post(create_scenario),
@@ -499,6 +525,8 @@ struct Job {
     layout: Option<Layout>,
     /// The exact model text that ran, kept with the results.
     model_text: String,
+    /// The data files it read (path, contents), kept with the results too.
+    data: Vec<(String, String)>,
     replications: Option<u32>,
     total: u32,
     progress: Arc<AtomicU32>,
@@ -710,14 +738,12 @@ impl AppState {
             &out_dir,
         )
         .and_then(|outcome| {
-            fs::write(out_dir.join("model.yaml"), &job.model_text)
-                .map_err(|e| format!("can't write model.yaml: {e}"))?;
+            write_model(&out_dir, &job).map_err(|e| format!("can't write the model: {e}"))?;
             Ok(outcome)
         });
         if result.is_err() {
             // A failed run keeps its model too, so it can be listed after a restart.
-            let _ = fs::create_dir_all(&out_dir)
-                .and_then(|()| fs::write(out_dir.join("model.yaml"), &job.model_text));
+            let _ = fs::create_dir_all(&out_dir).and_then(|()| write_model(&out_dir, &job));
         }
         self.update(id, |j| match result {
             Ok(outcome) => {
@@ -796,7 +822,53 @@ struct Loaded {
     /// The model as YAML: the file itself, or the file with the changes applied.
     text: String,
     layout: Option<Layout>,
+    /// The data files the model read: path and contents.
+    data: Vec<(String, String)>,
 }
+
+/// Reads the data files a project's model names (`file:`), at a version or
+/// from the working copy, and keeps what it read: a run stores them with
+/// its results.
+pub(crate) struct ProjectData<'a> {
+    projects: &'a Projects,
+    id: &'a str,
+    version: Option<&'a str>,
+    read: std::cell::RefCell<std::collections::BTreeMap<String, String>>,
+}
+
+impl<'a> ProjectData<'a> {
+    fn new(projects: &'a Projects, id: &'a str, version: Option<&'a str>) -> Self {
+        ProjectData {
+            projects,
+            id,
+            version,
+            read: Default::default(),
+        }
+    }
+
+    /// The files read: path and contents.
+    fn files(self) -> Vec<(String, String)> {
+        self.read.into_inner().into_iter().collect()
+    }
+}
+
+impl DataFiles for ProjectData<'_> {
+    fn read(&self, path: &str) -> Result<String, String> {
+        simulancer_model::check_data_path(path)?;
+        if let Some(text) = self.read.borrow().get(path) {
+            return Ok(text.clone());
+        }
+        let text = self
+            .projects
+            .read_optional(self.id, self.version, path)?
+            .ok_or_else(|| format!("the project has no data file `{path}`"))?;
+        self.read.borrow_mut().insert(path.into(), text.clone());
+        Ok(text)
+    }
+}
+
+/// Where a run keeps the data files its model read, at their paths.
+const RUN_INPUTS: &str = "inputs";
 
 /// Why a project's model couldn't be loaded.
 enum LoadProblem {
@@ -843,8 +915,9 @@ fn load_with(
         Err(e) => return fail(e),
     };
     let model_file = project.model.clone();
+    let data = ProjectData::new(&state.projects, id, version);
     let (model, text) = if changes.is_empty() {
-        match simulancer_model::load_str(&base) {
+        match simulancer_model::load_with_data(&base, &data) {
             Ok(model) => (model, base),
             Err(e) => {
                 return Err(LoadProblem::Invalid(
@@ -856,7 +929,7 @@ fn load_with(
             }
         }
     } else {
-        apply_changes(&base, &model_file, changes).map_err(LoadProblem::Invalid)?
+        apply_changes(&base, &model_file, changes, &data).map_err(LoadProblem::Invalid)?
     };
     // Expected results and observed values that can't be read are model errors too.
     let unreadable = [
@@ -903,6 +976,7 @@ fn load_with(
         model,
         text,
         layout,
+        data: data.files(),
     })
 }
 
@@ -943,6 +1017,7 @@ fn apply_changes(
     base: &str,
     model_file: &str,
     changes: &Map<String, Value>,
+    data: &dyn DataFiles,
 ) -> Result<(Model, String), Vec<Value>> {
     let one = |message: String| vec![json!({ "change": null, "file": null, "message": message })];
     if let Some(key) = changes.keys().find(|k| {
@@ -992,7 +1067,7 @@ fn apply_changes(
             .collect()
     };
     let scenario = simulancer_model::parse_scenario(&text).map_err(|e| located(e.diagnostics()))?;
-    match simulancer_model::load_scenario(&scenario, base) {
+    match simulancer_model::load_scenario_with_data(&scenario, base, data) {
         Ok(model) => {
             let merged =
                 simulancer_model::merge(&scenario, base).map_err(|e| located(e.diagnostics()))?;
@@ -1023,19 +1098,24 @@ fn exposed_in(
 ) -> Result<(Exposed, Vec<String>), String> {
     let project = projects.project_file(id, version)?;
     let source = projects.read(id, version, &project.model)?;
-    let (exposed, problems, _) = read_exposed(&project, &source);
+    let (exposed, problems, _) =
+        read_exposed(&project, &source, &ProjectData::new(projects, id, version));
     Ok((exposed, problems))
 }
 
 /// What a project file exposes for a model's source, the problems with it,
 /// and the measures the model reports (none if the model has errors).
-fn read_exposed(project: &ProjectFile, source: &str) -> (Exposed, Vec<String>, Vec<Measure>) {
-    let model = simulancer_model::load_str(source).ok();
+fn read_exposed(
+    project: &ProjectFile,
+    source: &str,
+    data: &dyn DataFiles,
+) -> (Exposed, Vec<String>, Vec<Measure>) {
+    let model = simulancer_model::load_with_data(source, data).ok();
     let measures = model
         .as_ref()
         .map(|m| measures::collect(&m.spec, &m.outputs, &[]));
     let try_changes = |changes: &Map<String, Value>| -> Result<(), String> {
-        apply_changes(source, &project.model, changes)
+        apply_changes(source, &project.model, changes, data)
             .map(|_| ())
             .map_err(|errors| {
                 errors
@@ -1450,7 +1530,11 @@ async fn get_project(
         .unwrap_or_default();
     body["documentation_html"] = json!(markdown::to_html(&documentation));
     body["documentation"] = json!(documentation);
-    let (exposed, problems, measures) = read_exposed(&project, &source);
+    let (exposed, problems, measures) = read_exposed(
+        &project,
+        &source,
+        &ProjectData::new(&state.projects, &id, resolved.as_deref()),
+    );
     body["project_file"] = json!(project);
     body["measures"] = measures_json(&measures);
     body["decisions"] = json!(exposed.decisions);
@@ -1527,7 +1611,11 @@ async fn check(
             }
         };
     body.apply_to(&mut project);
-    let (exposed, problems, _) = read_exposed(&project, &source);
+    let (exposed, problems, _) = read_exposed(
+        &project,
+        &source,
+        &ProjectData::new(&state.projects, &id, None),
+    );
     let mut response = json!({
         "ok": ok,
         "errors": errors,
@@ -1621,6 +1709,128 @@ async fn publish(
     }
     match state.projects.publish(&id, &body.message) {
         Ok(version) => Json(json!({ "ok": true, "published": version })).into_response(),
+        Err(e) => error(StatusCode::CONFLICT, e),
+    }
+}
+
+// --- data files -------------------------------------------------------------------
+
+/// The data files of a project's working copy, as the Data tab lists them.
+fn data_json(state: &AppState, id: &str) -> Result<Value, String> {
+    let files = state.projects.data_files(id)?;
+    Ok(json!(
+        files
+            .iter()
+            .map(|(path, text)| {
+                // The first lines, as they are, for a preview.
+                let preview: Vec<&str> = text.lines().take(6).collect();
+                json!({
+                    "path": path,
+                    "name": path.rsplit('/').next(),
+                    "bytes": text.len(),
+                    "rows": simulancer_model::data_rows(text),
+                    "columns": simulancer_model::data_columns(text),
+                    "preview": preview,
+                })
+            })
+            .collect::<Vec<_>>()
+    ))
+}
+
+async fn list_data(State(state): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> Response {
+    match data_json(&state, &id) {
+        Ok(files) => Json(json!({ "files": files })).into_response(),
+        Err(e) => not_found_or_bad(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddData {
+    /// The file's name, without a folder: it goes in `data/`.
+    name: String,
+    text: String,
+}
+
+/// Adds (or replaces) a data file in the project's `data/` folder and saves
+/// it as a version at once: a data file has no unsaved state.
+async fn add_data(
+    State(state): State<Arc<AppState>>,
+    UrlPath(id): UrlPath<String>,
+    Json(body): Json<AddData>,
+) -> Response {
+    let name = body.name.trim();
+    let path = format!("{DATA_DIR}/{name}");
+    if name.contains(['/', '\\']) {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "a data file's name has no folder in it",
+        );
+    }
+    if let Err(e) = simulancer_model::check_data_path(&path) {
+        return error(StatusCode::BAD_REQUEST, e);
+    }
+    if simulancer_model::data_columns(&body.text).is_empty() {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, format!("{name} is empty"));
+    }
+    let replaced = matches!(state.projects.read_optional(&id, None, &path), Ok(Some(_)));
+    let message = format!("{} {path}", if replaced { "Replaced" } else { "Added" });
+    match state
+        .projects
+        .save(&id, &[(path.as_str(), Some(body.text.as_str()))], &message)
+    {
+        Ok(commit) => match data_json(&state, &id) {
+            Ok(files) => {
+                Json(json!({ "ok": true, "saved": commit, "files": files })).into_response()
+            }
+            Err(e) => not_found_or_bad(e),
+        },
+        Err(e) => match state.projects.dir(&id) {
+            Err(e) => not_found_or_bad(e),
+            Ok(_) => error(StatusCode::CONFLICT, e),
+        },
+    }
+}
+
+/// Removes a data file the saved model doesn't read, and saves a version.
+async fn delete_data(
+    State(state): State<Arc<AppState>>,
+    UrlPath((id, name)): UrlPath<(String, String)>,
+) -> Response {
+    let path = format!("{DATA_DIR}/{name}");
+    if let Err(e) = simulancer_model::check_data_path(&path) {
+        return error(StatusCode::BAD_REQUEST, e);
+    }
+    let project = match state.projects.project_file(&id, None) {
+        Ok(p) => p,
+        Err(e) => return not_found_or_bad(e),
+    };
+    if !matches!(state.projects.read_optional(&id, None, &path), Ok(Some(_))) {
+        return error(
+            StatusCode::NOT_FOUND,
+            format!("the project has no `{path}`"),
+        );
+    }
+    let model = state
+        .projects
+        .read(&id, None, &project.model)
+        .unwrap_or_default();
+    if model.contains(&path) {
+        return error(
+            StatusCode::CONFLICT,
+            format!("the saved model reads {path}: change what uses it and save first"),
+        );
+    }
+    match state
+        .projects
+        .save(&id, &[(path.as_str(), None)], &format!("Removed {path}"))
+    {
+        Ok(commit) => match data_json(&state, &id) {
+            Ok(files) => {
+                Json(json!({ "ok": true, "saved": commit, "files": files })).into_response()
+            }
+            Err(e) => not_found_or_bad(e),
+        },
         Err(e) => error(StatusCode::CONFLICT, e),
     }
 }
@@ -1725,6 +1935,7 @@ fn enqueue(
         model: loaded.model,
         layout: loaded.layout,
         model_text: loaded.text,
+        data: loaded.data,
         replications,
         progress: Arc::new(AtomicU32::new(0)),
         status: Status::Queued,
@@ -2886,6 +3097,102 @@ mod tests {
         let (_, reused) = call(&app, "POST", "/api/v1/comparisons", Some(request)).await;
         assert_ne!(reused["id"], json!(id));
         assert_eq!(reused["current"]["run"], started["current"]["run"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Data files: added on the Data tab, read by the model, kept with each
+    /// run (so it comes back after a restart), and not removable while used.
+    #[tokio::test]
+    async fn models_read_the_projects_data_files() {
+        let (app, root) = app("data");
+        let base = "/api/v1/projects/conveyor-line";
+        let text = "day;minutes\n1;0,6\n1;0,9\n2;0,7\n2;1,1\n";
+        let (status, body) = call(
+            &app,
+            "POST",
+            &format!("{base}/data"),
+            Some(json!({ "name": "lathe.csv", "text": text })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["files"][0]["path"], "data/lathe.csv");
+        assert_eq!(body["files"][0]["rows"], 4);
+        assert_eq!(body["files"][0]["columns"], json!(["day", "minutes"]));
+        assert_eq!(body["saved"]["message"], "Added data/lathe.csv");
+        for bad in ["../x.csv", "x.yaml", "a/b.csv"] {
+            let (status, _) = call(
+                &app,
+                "POST",
+                &format!("{base}/data"),
+                Some(json!({ "name": bad, "text": text })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+        }
+
+        let change = |file: &str| {
+            json!({ "changes": {
+                "servers.lathe.process_time": format!("empirical(file: {file}, column: minutes, unit: min)")
+            }, "message": "Lathe times from data" })
+        };
+        let (_, missing) = call(
+            &app,
+            "POST",
+            &format!("{base}/check"),
+            Some(change("data/none.csv")),
+        )
+        .await;
+        assert_eq!(missing["ok"], false);
+        assert!(
+            missing["errors"]
+                .to_string()
+                .contains("no data file `data/none.csv`"),
+            "{missing}"
+        );
+        let (status, saved) = call(
+            &app,
+            "POST",
+            &format!("{base}/save"),
+            Some(change("data/lathe.csv")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let (status, _) = call(&app, "DELETE", &format!("{base}/data/lathe.csv"), None).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let (status, _) = call(&app, "POST", &format!("{base}/publish"), Some(json!({}))).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, run) = call(
+            &app,
+            "POST",
+            "/api/v1/runs",
+            Some(json!({ "project": "conveyor-line", "version": "latest", "replications": 2 })),
+        )
+        .await;
+        let id = run["id"].as_str().unwrap().to_string();
+        let run = wait_for(&app, &id).await;
+        assert_eq!(run["status"], "done", "{run}");
+        let kept = root.join("runs").join(&id).join("inputs/data/lathe.csv");
+        assert_eq!(fs::read_to_string(kept).unwrap(), text);
+
+        // After a restart the run is back: its model reads the kept copy.
+        let app = reopen(&root);
+        let (_, again) = call(&app, "GET", &format!("/api/v1/runs/{id}"), None).await;
+        assert_eq!(again["status"], "done", "{again}");
+
+        // Once the model doesn't read it, the file can go.
+        let (_, _) = call(
+            &app,
+            "POST",
+            &format!("{base}/save"),
+            Some(
+                json!({ "changes": { "servers.lathe.process_time": "1 min" }, "message": "Back" }),
+            ),
+        )
+        .await;
+        let (status, body) = call(&app, "DELETE", &format!("{base}/data/lathe.csv"), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["files"], json!([]));
         fs::remove_dir_all(root).unwrap();
     }
 

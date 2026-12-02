@@ -227,7 +227,13 @@ For `first_available` and `shortest_queue`, if no output has room, the part take
 - Validation: M/G/1 with empirical and with discrete service against Pollaczek-Khinchine, and M^X/M/1 with a discrete group size against Gross & Harris.
 - `simulancer fit FILE [--column] [--unit] [--empirical]`: exponential, uniform, triangular (range + the mode that matches the mean), lognormal, gamma (MLE: Minka's start + Newton) and Weibull (MLE by bisection), ranked by KS distance, with Stephens' p-value labeled as optimistic. Reads CSV with `,`/`;`/tab and a decimal comma when the separator isn't a comma. No crates added.
 - **Fitting on the Modeling page** (the user's call, 2026-11-28: "tem que ir para o Modeling, abrindo uma caixa de diálogo para selecionar o arquivo"): **Fit from data…** under every time distribution opens the system's file dialog; the file is read in the browser and sent to `POST /api/v1/fit` (the CLI's code, nothing stored, 32 MB limit), and a dialog ranks the candidates with a column and unit picker. **Use** writes the expression into the model, so the data file isn't part of the project. The values as they are (`empirical`) are offered up to 1,000 values; more would make the model unreadable.
-- Not done (issue #96 steps 2 and 3): data files read by the model, trace-driven arrivals.
+- **Data files read by the model, and replayed arrivals (2026-12-01, issue #96 steps 2 and 3).** The user's pick: files kept in the project, with a Data tab on the Modeling page.
+  - **Syntax:** `empirical(file: data/x.csv, column: minutes, unit: min)` and `discrete(file: ...)` (each value weighted by how often it appears), also for counts (`group: "discrete(file: ...)"`, whole numbers). A source's `arrival_times: { file, column, unit }` replays times from the start of the run (`Arrivals::Trace`, sorted; none after the last; a part held up by a full line delays the next, as with `interarrival`). Not with `interarrival`, `arrivals_per_hour`, `restocks` or `schedule`: the file says when parts come. `unit` defaults to `units.time`; without either, the error asks for `unit:`.
+  - **Paths** are relative to the model file and must stay inside its folder: no `..`, no absolute path, `.csv`/`.tsv`/`.txt` only (`check_data_path`, checked by the loader and again by each reader). Up to a million values.
+  - **Who reads:** the loader takes a `DataFiles` reader (`load_with_data`; `load_str` has none and says so). The CLI reads next to the model (a scenario: next to its base). The server reads the project at the version being run (`git show` for a published one), so a published version keeps its data; a run writes the files it read under `inputs/` in its folder, so a run reloaded after a restart doesn't depend on the project.
+  - **The CSV reader** moved from `fit` to the model crate (`simulancer_model::parse_column`), so `fit` and the loader read files the same way.
+  - **Same arrivals in every replication:** the intervals then cover only the model's other randomness. The report's footer says so whenever a source replays times (and only then, so other reports don't change).
+  - **The Data tab** (a new tab, so it's recorded here as the UI rule asks): data files aren't properties of an object or something the model names, and they're shared by several fields, like the documentation is shared by the whole model. The tab lists each file with its rows, columns, a preview of the first lines and which fields read it. **Add a CSV file…** opens the system's file dialog; adding, replacing or removing a file saves a version at once ("Added data/x.csv"), since a file has no unsaved state to show. A file the saved model reads can't be removed. Every time distribution offers **From a data file** (file, column, unit, and whether to draw between the values or only these values), and a source's *How parts arrive* offers **At the times in a data file**. *Fit from data…* stays as it was: it fits a file without keeping it.
 
 ## Scenario comparison (implemented 2026-10-09)
 
@@ -367,12 +373,58 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 - `docs/from-arena.md`: Arena's words, Basic Process and data modules, Advanced Process and Transfer, and reports, each mapped to SimuLancer or marked *Not yet*, plus the gaps a migrating modeler hits first (logic modules and global variables, non-accumulating conveyors, custom statistics, VA/NVA and costs, file I/O) and how to move a model over (rebuild, then compare intervals).
 - Only Arena so far; the other tools follow the same table once Arena's page has been read by someone who uses it. Steps 2 to 4 (vocabulary setting, report categories, importers) wait on that.
 
+## Value-added time and other tools' terms (2026-12-01, issue #88, steps 2 and 3)
+
+On 2026-12-01 the user asked for both remaining steps of #88 that don't need an exported model: the VA/NVA report and the vocabulary setting. Importers (step 4) still need a real exported Arena or Simio model to test against.
+
+- **`value_added: true` on a server.** Each part adds up what its time went to:
+  - processing at value-adding servers: setup and process time, from `total`;
+  - other processing;
+  - travel: a conveyor's length at its speed (capped at the time on it), or a transport's distance at its fleet's speed.
+  
+  Waiting is the rest of its time in system: queues, blocking, resources, a failure that suspended it, loading and unloading.
+  - Sinks keep a tally of each for the parts that exit after warm-up.
+  - An assembled part keeps the keeper's times (like its clock and attributes), and split parts inherit the original's.
+  - The rows (*value-added time*, *other processing time*, *travel time*, *waiting time*, *value-added share*) exist only once a server is marked, so every other model's results and report are unchanged (pinned results don't move).
+- **Report:** *Where the parts' time goes* draws one stacked bar per sink, styled like *Where each server's time goes*. The colors reuse that section's validated slots plus its neutral for waiting: value-added green (`--failed`'s), other processing blue, travel orange, waiting gray.
+- **Modeling page:** an *Adds value* checkbox in a server's Process section.
+- **Other tools' terms:**
+  - The theme picker (the user's preferences live there) gets *Also show the terms of: None · Arena · Simio*, kept in `localStorage` (`simulancer.terms`).
+  - With a tool picked, the Modeling page shows that tool's term under each component and definition, and after an object's or definition's kind ("Server · Arena: Process").
+  - The terms come from the concept maps in `docs/why/`.
+  - The terms are shown **next to** SimuLancer's words, never instead: the docs, the model file and error messages keep one vocabulary. This is the issue's "lighter option".
+  - `theme.js` gained `THEME.section(add)` so a page can add a section to the picker; `common.js` adds this one.
+
 ## Non-accumulating conveyors (2026-11-27, issue #103, first part)
 
 - `type: non_accumulating` on a conveyor (the key already existed with `accumulating` as its only value). When the head reaches the end, the belt's `stopped_at` is set; positions are computed as if time stopped there (parts put on since don't move), and when the head leaves, every part's baseline moves to now and the belt runs again. If the next object takes the head at once, nothing changes.
 - The event log header says `accumulating` per conveyor, and the animation's replay mirrors the rule (`stoppedAt` set on `reached_end`, cleared when the head leaves); a replay fixture checks exact positions while moving, stopped with its gaps, and moving again.
 - Engine tests check the hand-worked times on a deterministic belt for both kinds. The pinned results don't move: the accumulating path's arithmetic is unchanged.
 - The escape hatch for logic stays open; see the comment on the issue.
+
+## Variables, signals and held queues (2026-12-01, issue #103)
+
+The decision on #103 (2026-11-28) was to grow the model language a step at a time, with no scripting language. The next steps were global counters and Hold/Signal, which the Arena and Simio maps showed first. The user asked for them on 2026-12-01.
+
+- **`variables:`** are numbers the whole model shares, each with a starting value (text that reads as a number is accepted too, so the Modeling page's fields and decisions can write it).
+  - They share the formulas' namespace with attributes: a variable can't be named like an attribute.
+  - `sets` on sources, servers and sinks change them; sinks set only variables.
+  - Formulas read them anywhere: routing conditions, a measure's `when`, other `sets`. `Expr::Variable`, and `Expr::eval` takes the variables.
+  - Results: a `variable` row for each, *mean* (time-weighted, over the measured period) and *maximum*, with the `count` unit.
+- **`signals:`** on a source (per part created), a server (per part finished, after its `sets`) or a sink (per part arrived) sends a signal by name.
+  - A signal no queue holds for is an error, and so is a hold for a signal no object sends, so a typo can't make parts wait forever.
+- **A queue's `hold:`**:
+  - `{ signal, releases }` keeps parts until a signal, which lets go the parts waiting then (`releases` at most, all by default). Parts that get on later wait for the next one, as in Arena's Hold/Signal with a limit.
+  - `{ until }` keeps them while a condition on the variables is false.
+  - In the engine, a queue's head counts as at the end only when its gate is open. Releasing a queue *kicks* it: a head already at the end goes to the next object as if it had just arrived. A part that gives up from among the released ones takes one release with it.
+  - The condition is checked again only when a variable changes, which is why it can't read `now`, attributes or draws (rejected when the model loads).
+- **No scripting language, still.** Search, Match and Pickup/Dropoff aren't covered. The Arena and Simio maps say so, and the why page's two rows stay *partial*.
+- **In the UI** (the placement rule):
+  - *Variables* is a definition (the model names them): starting values, rename (rewrites the formulas and `sets` that use it) and remove.
+  - The *Sets* section of sources, servers and sinks offers variables (a sink: variables only). It's titled *Sets and signals* once the model has variables or signals.
+  - A queue's *Holds parts* field picks no hold, a signal (its name, how many each lets go, and the object that sends it) or a condition.
+  - Objects show *Sends a signal* once the model holds a queue for one.
+- **Results don't change** for models without these keys: every pinned result is the same.
 
 ## Benchmark, and sampling only what changed (2026-11-27, issue #100)
 
@@ -413,6 +465,7 @@ The target deployment: IT hosts the simulator on a server, and users open it in 
 - **`docs/deploy.md`:** install (binary + systemd, or Docker), security, sizing, backups, cleanup, upgrades, logs.
 - **Release workflow** (`.github/workflows/release.yml`): on a `v*` tag, it builds the static binary archive and creates a GitHub release, and pushes the image to `ghcr.io/<owner>/simulancer`. Not run yet; it runs only when a version is tagged. Its packaging step was reproduced locally.
 - **Performance fix found while packaging:** the first static build was **24× slower** than the glibc one, because musl's allocator struggles with the engine's per-event temporary allocations (conveyor position lists, routing helper lists). Those are now allocation-free: lazy position iterators, in-place updates, index loops. Static is now within about 35% of glibc (0.19 s vs 0.14 s for 120 replications of the conveyor line), and the glibc build itself got about 25% faster. Results are **byte-identical** before and after (summary, per-replication data and full event logs of every example compared).
+- **mimalloc in the static binary (2026-12-01, #150):** musl's allocator takes one lock, so the static binary ran replications no faster on 12 threads than on one (bike-assembly: 13.2 s on 1 thread, 17.0 s on 12). The musl build now uses mimalloc as its global allocator (`[target.'cfg(target_env = "musl")'.dependencies]`, C code built with the musl toolchain the release job and the Alpine image already have); Windows, macOS and glibc builds keep the platform's allocator. Measured in the Docker image on 12 cores, 1 / 12 threads: bike-assembly 11.2 / 2.2 s (glibc 9.6 / 1.4 s), kanban-line 16.6 / 3.0 s (14.4 / 2.2 s), warehouse 4.6 / 1.2 s (3.9 / 0.5 s), including about 0.4 s of container start. Every output file (summary, replications in CSV and Parquet, report) is byte-identical to the glibc build's. jemalloc was the other candidate; mimalloc builds faster and is smaller.
 
 ## Three audiences, three interfaces (decided and started 2026-10-09)
 

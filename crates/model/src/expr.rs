@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use simulancer_engine::spec::Distribution;
 
+use crate::data::{DataFiles, FileArgs, NoDataFiles, frequencies, read_column};
 use crate::units::{DefaultUnits, Dimension, parse_quantity};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,13 +43,23 @@ pub fn parse_time_distribution(
     text: &str,
     defaults: &DefaultUnits,
 ) -> Result<Distribution, String> {
-    parse_distribution(text, defaults, false)
+    parse_distribution(text, defaults, false, &NoDataFiles)
+}
+
+/// [`parse_time_distribution`] for a model that can read data files:
+/// `empirical(file: data/service.csv, column: minutes, unit: min)`.
+pub fn parse_time_distribution_with(
+    text: &str,
+    defaults: &DefaultUnits,
+    data: &dyn DataFiles,
+) -> Result<Distribution, String> {
+    parse_distribution(text, defaults, false, data)
 }
 
 /// A distribution of plain numbers, like `uniform(1, 10)` in a formula: the
 /// parameters that are times elsewhere are plain numbers here.
 pub fn parse_number_distribution(text: &str) -> Result<Distribution, String> {
-    parse_distribution(text, &DefaultUnits::default(), true)
+    parse_distribution(text, &DefaultUnits::default(), true, &NoDataFiles)
 }
 
 /// The names of the distributions, for formulas.
@@ -151,7 +162,22 @@ fn parse_list(
     inner: &str,
     defaults: &DefaultUnits,
     plain: bool,
+    data: &dyn DataFiles,
 ) -> Result<Distribution, String> {
+    if let Some(args) = FileArgs::parse(name, inner) {
+        let args = args?;
+        if plain {
+            return Err(format!(
+                "`{name}` reads a data file only where the model takes a time, not in a formula"
+            ));
+        }
+        let scale = file_unit(name, args.unit.as_deref(), defaults)?;
+        let values: Vec<f64> = read_column(data, &args.file, args.column.as_deref())?
+            .into_iter()
+            .map(|v| v * scale)
+            .collect();
+        return from_values(name, values, &args.file);
+    }
     let value = |text: &str| -> Result<f64, String> {
         let v = if plain {
             text.parse::<f64>()
@@ -196,10 +222,48 @@ fn parse_list(
     })
 }
 
+/// Seconds in one of a data file's numbers: `unit`, or the model's time unit.
+pub fn file_unit(what: &str, unit: Option<&str>, defaults: &DefaultUnits) -> Result<f64, String> {
+    match unit {
+        Some(unit) => parse_quantity(&format!("1 {unit}"), Dimension::Time, defaults),
+        None => parse_quantity("1", Dimension::Time, defaults).map_err(|_| {
+            format!(
+                "`{what}` needs the unit of the file's numbers, like `unit: min` (or set `units.time` at the top of the model)"
+            )
+        }),
+    }
+}
+
+/// `empirical` or `discrete` of the values read from `file`.
+fn from_values(name: &str, mut values: Vec<f64>, file: &str) -> Result<Distribution, String> {
+    if name == "discrete" {
+        let (values, cumulative) = frequencies(&values);
+        return Ok(Distribution::Discrete {
+            values: values.into(),
+            cumulative: cumulative.into(),
+        });
+    }
+    values.sort_by(f64::total_cmp);
+    if values.len() < 2 || values[0] == values[values.len() - 1] {
+        return Err(format!(
+            "`empirical` needs at least two different values, and {file} has {}",
+            if values.is_empty() {
+                "none".to_string()
+            } else {
+                format!("only {}", values[0])
+            }
+        ));
+    }
+    Ok(Distribution::Empirical {
+        points: Arc::from(values),
+    })
+}
+
 fn parse_distribution(
     text: &str,
     defaults: &DefaultUnits,
     plain: bool,
+    data: &dyn DataFiles,
 ) -> Result<Distribution, String> {
     let text = text.trim();
     let Some((name, rest)) = text.split_once('(') else {
@@ -211,7 +275,7 @@ fn parse_distribution(
         return Err(format!("missing `)` at the end of `{text}`"));
     };
     if LISTS.contains(&name) {
-        return parse_list(name, inner, defaults, plain);
+        return parse_list(name, inner, defaults, plain, data);
     }
     let Some((_, params)) = SIGNATURES.iter().find(|(n, _)| *n == name) else {
         let known: Vec<&str> = SIGNATURES

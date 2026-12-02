@@ -13,7 +13,7 @@ const state = {
   changes: {},       // unsaved changes: path -> value
   errors: [],        // from POST /check
   selected: null,    // { section, name } of an object or connection, or { definition }
-  tab: "model",      // "model" | "decisions" | "documentation" | "results"
+  tab: "model",      // "model" | "decisions" | "data" | "documentation" | "results"
   draft: null,       // project.yaml's { decisions, results } with unsaved edits
   exposed: null,     // the draft as checked: { decisions, results, decision_problems }
   offer: null,       // the "offer as an option" form: { decision, newLabel, optionLabel, currentLabel }
@@ -28,6 +28,7 @@ const state = {
   message: null,     // { kind: "ok" | "error", text, list?, progress? }
   saveMessage: "",
   docs: { text: "", editing: false, html: "" },  // README.md: the draft, whether it's being edited, the draft rendered
+  data: [],          // the project's data files (GET /projects/{id}/data): saved as soon as added
 };
 
 // --- change paths ---------------------------------------------------------------
@@ -183,7 +184,10 @@ function trash() {
 // --- opening a project -------------------------------------------------------------------
 
 async function openProject(id, keepMessage = false) {
-  const { ok, data } = await api("GET", `projects/${encodeURIComponent(id)}`);
+  const [{ ok, data }, files] = await Promise.all([
+    api("GET", `projects/${encodeURIComponent(id)}`),
+    api("GET", `projects/${encodeURIComponent(id)}/data`),
+  ]);
   if (!ok) return projectMissing(document.getElementById("main"), data.error || `The project ${id} can't be opened.`);
   showProjectName(data.name || id, PAGES.modeling);
   Object.assign(state, {
@@ -195,7 +199,7 @@ async function openProject(id, keepMessage = false) {
     errors: (data.errors || []).map(e => ({ change: null, message: `${e.file}${e.line ? ":" + e.line : ""}: ${e.message}` })),
     // Opening the page shows the experiment; saving or publishing keeps what was open.
     selected: keepMessage ? state.selected : { ...EXPERIMENT },
-    tab: keepMessage && ["decisions", "documentation"].includes(state.tab) ? state.tab : "model",
+    tab: keepMessage && ["decisions", "data", "documentation"].includes(state.tab) ? state.tab : "model",
     message: keepMessage ? state.message : null,
     saveMessage: "",
     draft: savedDraft(data),
@@ -207,6 +211,7 @@ async function openProject(id, keepMessage = false) {
     exposed: { decisions: data.decisions, results: data.results, decision_problems: data.decision_problems },
     offer: null,
     docs: { text: data.documentation || "", editing: false, html: data.documentation_html || "" },
+    data: files.ok ? files.data.files : [],
   });
   if (!data.tree) {
     state.message = { kind: "error", text: "This model can't be read.", list: state.errors.map(e => e.message) };
@@ -299,6 +304,7 @@ function render() {
       el("button", { class: state.tab === "model" ? "current" : null, onclick: () => { state.tab = "model"; render(); } }, "Model"),
       el("button", { id: "tab-decisions", class: state.tab === "decisions" ? "current" : null, onclick: () => { state.tab = "decisions"; render(); } },
         "Decisions", (state.exposed?.decision_problems || []).length ? el("span", { class: "badge bad", style: "margin-left: 6px" }, "!") : null),
+      el("button", { id: "tab-data", class: state.tab === "data" ? "current" : null, onclick: () => { state.tab = "data"; render(); } }, "Data"),
       el("button", { id: "tab-documentation", class: state.tab === "documentation" ? "current" : null, onclick: () => { state.tab = "documentation"; render(); } }, "Documentation"),
       state.run ? el("button", { class: state.tab === "results" ? "current" : null, onclick: () => { state.tab = "results"; render(); } }, "Results") : null),
     el("div", { id: "content" }));
@@ -315,13 +321,14 @@ function renderEditor() {
   // Before the diagram: the panel may fall back to the experiment when the selection is gone.
   renderProperties();
   const content = document.getElementById("content");
-  if (!content || !["model", "decisions", "documentation"].includes(state.tab)) return;
+  if (!content || !["model", "decisions", "data", "documentation"].includes(state.tab)) return;
   if (!state.baseTree) {
     content.replaceChildren(statusBox());
     return;
   }
   if (state.tab === "decisions") return renderDecisions(content);
   if (state.tab === "documentation") return renderDocumentation(content);
+  if (state.tab === "data") return renderData(content);
   const tree = currentTree();
   const general = state.errors.filter(e => !e.change);
   content.replaceChildren(...[
@@ -747,6 +754,7 @@ function renderSide() {
 const DEFINITIONS = [
   ["part-types", () => say("Part types"), tree => typesOf(tree), partTypesPanel],
   ["attributes", () => say("Part attributes"), tree => attributesOf(tree), attributesPanel],
+  ["variables", () => "Variables", tree => variablesOf(tree), variablesPanel],
   ["resources", () => "Resources", tree => Object.keys(tree.resources || {}), resourcesPanel],
   ["vehicles", () => "Vehicles", tree => Object.keys(tree.vehicles || {}), vehiclesPanel],
   ["lines", () => "Paced lines", tree => Object.keys(tree.lines || {}), linesPanel],
@@ -784,7 +792,8 @@ function definitionsPanel() {
           if (state.panelClosed) setPanel(true, false);
           if (state.tab !== "model") { state.tab = "model"; render(); } else renderEditor();
         },
-      }, el("b", {}, title()), el("span", {}, list.length ? list.join(", ") : "none yet"));
+      }, el("b", {}, title()), el("span", {}, list.length ? list.join(", ") : "none yet"),
+        otherTerm(id) ? el("span", { class: "term" }, otherTerm(id)) : null);
     }),
     el("p", { class: "hint" }, "Defined once for the whole model; sources, servers and connections use them. The experiment says how the model runs."),
   ];
@@ -800,17 +809,17 @@ function componentsPanel() {
     if (state.tab !== "model") { state.tab = "model"; render(); }
     f();
   };
-  const item = (id, name, about, onclick, extra = {}) => el("button", { id, class: "component", onclick, disabled: ready ? null : true, title: about, ...extra },
-    el("b", {}, name), el("span", {}, about));
+  const item = (id, name, about, onclick, extra = {}, term = null) => el("button", { id, class: "component", onclick, disabled: ready ? null : true, title: about, ...extra },
+    el("b", {}, name), el("span", {}, about), term ? el("span", { class: "term" }, term) : null);
   // An object can be clicked (it goes beyond the others) or dragged onto the diagram.
   const add = (section, id, name, about) => item(id, name, about,
     e => { if (addDrag?.dropped) return; onModel(() => addObject(section))(e); },
-    { "data-add": section, onpointerdown: e => startAddDrag(e, section, name) });
+    { "data-add": section, onpointerdown: e => startAddDrag(e, section, name) }, otherTerm(section));
   const connect = (kind, id, name, about) => {
     const on = state.connect?.kind === kind;
     return item(id, on ? `${name}: connecting… (Esc)` : name, about,
       onModel(() => { state.connect = on ? null : { from: null, kind }; renderEditor(); }),
-      { class: on ? "component on" : "component", "aria-pressed": String(on) });
+      { class: on ? "component on" : "component", "aria-pressed": String(on) }, otherTerm(kind));
   };
   return [
     el("h2", {}, "Components"),
@@ -1258,11 +1267,15 @@ const DISTRIBUTIONS = {
   // One field with the whole list.
   empirical: { label: "Empirical (observed values)", params: [["values", "Observed values", "2 min, 3 min, 5 min"]], list: true },
   discrete: { label: "Discrete (values with probabilities)", params: [["values", "Value: probability, ...", "2 min: 30%, 5 min: 70%"]], list: true },
+  // A column of one of the project's data files (the Data tab).
+  file: { label: "From a data file", params: [], file: true },
 };
 
 /** "triangular(1 min, 1.5 min, 2 min)" -> { kind, values }, or null. */
 function parseDistribution(text) {
   if (typeof text !== "string") return null;
+  const file = parseFileDistribution(text);
+  if (file) return { kind: "file", values: [], file };
   const m = text.trim().match(/^([a-z]+)\((.*)\)$/);
   if (!m) return text.trim() ? { kind: "constant", values: [text.trim()] } : null;
   const d = DISTRIBUTIONS[m[1]];
@@ -1297,6 +1310,7 @@ function distField(label, path) {
   const kind = el("select", {
     id: `${id}-kind`, "aria-label": `${label}: distribution`,
     onchange: e => {
+      if (e.target.value === "file") return setChange(path, formatFileDistribution(newFileArgs("empirical")));
       const next = DISTRIBUTIONS[e.target.value];
       // Keep what carries over (by position), fill the rest with examples.
       const carry = !next.list && !d.list;
@@ -1304,7 +1318,7 @@ function distField(label, path) {
       setChange(path, formatDistribution(e.target.value, values));
     },
   }, Object.entries(DISTRIBUTIONS).map(([k, x]) => el("option", { value: k, selected: k === parsed.kind }, x.label)));
-  const inputs = d.params.map(([name, text], i) => el("label", { class: "param" }, text,
+  const inputs = d.file ? [dataFileControls(id, parsed.file, args => setChange(path, formatFileDistribution(args)), true)] : d.params.map(([name, text], i) => el("label", { class: "param" }, text,
     el("input", {
       id: `${id}-${name}`, value: parsed.values[i],
       onchange: e => {
@@ -1319,7 +1333,7 @@ function distField(label, path) {
     kind,
     el("div", { class: "params" }, ...inputs),
     el("div", { class: "hint", style: "margin: 2px 0 0" }, el("code", { id }, value)),
-    el("button", { class: "expose", id: `${id}-fit`, onclick: () => pickDataFile(label, path), title: "Pick a CSV file with observed durations: SimuLancer suggests the distributions that fit them" }, "Fit from data…"),
+    d.file ? null : el("button", { class: "expose", id: `${id}-fit`, onclick: () => pickDataFile(label, path), title: "Pick a CSV file with observed durations: SimuLancer suggests the distributions that fit them" }, "Fit from data…"),
     error ? el("div", { class: "message" }, error.message) : null);
 }
 
@@ -1401,18 +1415,169 @@ function fitDialog(label, path, name, text) {
   refresh();
 }
 
+// --- data files: the Data tab, and the controls that read them -------------------------
+
+/** `empirical(file: data/x.csv, column: minutes, unit: min)` -> { draw, file, column, unit }, or null. */
+function parseFileDistribution(text) {
+  const m = String(text).trim().match(/^(empirical|discrete)\(\s*(file:.*)\)$/);
+  if (!m) return null;
+  const args = { draw: m[1], file: "", column: null, unit: null };
+  for (const part of m[2].split(",")) {
+    const [key, ...rest] = part.split(":");
+    const value = rest.join(":").trim();
+    if (!["file", "column", "unit"].includes(key.trim())) return null;
+    args[key.trim()] = value;
+  }
+  return args;
+}
+
+function formatFileDistribution({ draw = "empirical", file, column, unit }) {
+  return `${draw}(file: ${file}${column ? `, column: ${column}` : ""}${unit ? `, unit: ${unit}` : ""})`;
+}
+
+/** A first choice of file, column and unit: the first data file, its last column. */
+function newFileArgs(draw) {
+  const f = state.data[0];
+  const units = currentTree().units?.time;
+  return {
+    draw,
+    file: f ? f.path : "data/times.csv",
+    column: f && f.columns.length > 1 ? f.columns[f.columns.length - 1] : null,
+    unit: FIT_UNITS.some(([u]) => u === units) ? units : "min",
+  };
+}
+
+/** Which data file, which of its columns, and their unit (and, for a distribution,
+ *  how to draw from the values). `args` is { file, column, unit, draw? }. */
+function dataFileControls(id, args, onchange, withDraw = false) {
+  const files = state.data;
+  const set = (key, value) => {
+    const next = { ...args, [key]: value };
+    // Another file: its last column, if it has several (the first is often a name or a date).
+    if (key === "file") {
+      const columns = files.find(f => f.path === value)?.columns || [];
+      next.column = columns.length > 1 ? columns[columns.length - 1] : null;
+    }
+    onchange(next);
+  };
+  const chosen = files.find(f => f.path === args.file);
+  const columns = chosen ? chosen.columns : [];
+  const select = (key, label, options, value) => el("label", { class: "param" }, label,
+    el("select", { id: `${id}-${key}`, onchange: e => set(key, e.target.value || null) },
+      ...options.map(([v, text]) => el("option", { value: v, selected: v === (value ?? "") || null }, text))));
+  const fileOptions = files.map(f => [f.path, f.name]);
+  if (!chosen) fileOptions.unshift([args.file, `${args.file} (not in the project)`]);
+  const columnOptions = columns.length > 1 || args.column
+    ? [...(args.column && !columns.includes(args.column) ? [[args.column, `${args.column} (not in the file)`]] : []), ...columns.map(c => [c, c])]
+    : [["", "the only column"]];
+  return el("div", { class: "params" },
+    select("file", "File", fileOptions, args.file),
+    select("column", "Column", columnOptions, args.column),
+    select("unit", "The values are in", FIT_UNITS.map(([u, words]) => [u, words]), args.unit),
+    withDraw ? select("draw", "Draw", [["empirical", "Between values"], ["discrete", "Only these values"]], args.draw) : null,
+    files.length ? null : el("p", { class: "hint" }, "Add the file on the Data tab first."));
+}
+
+/** Where the model reads each data file: path -> ["desk: process time", ...]. */
+function dataUsers(tree) {
+  const users = {};
+  const add = (file, where) => (users[file] ||= []).push(where.split(".").slice(1).join(": ").replaceAll("_", " "));
+  (function walk(value, path) {
+    if (typeof value === "string") {
+      const f = parseFileDistribution(value);
+      if (f) add(f.file, path);
+      const group = value.match(/^discrete\(\s*file:\s*([^,)]+)/);
+      if (group && !f) add(group[1].trim(), path);
+    } else if (value && typeof value === "object") {
+      for (const [k, v] of Object.entries(value)) {
+        if (k === "arrival_times" && v?.file) add(v.file, `${path}.arrival times`);
+        else walk(v, path ? `${path}.${k}` : k);
+      }
+    }
+  })(tree, "");
+  return users;
+}
+
+function renderData(content) {
+  const users = dataUsers(currentTree());
+  const kb = bytes => bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB`;
+  const card = f => {
+    const used = users[f.path] || [];
+    return el("div", { class: "card data-file", id: `data-${f.name}` },
+      el("div", { class: "row data-head" },
+        el("div", {},
+          el("h3", { class: "card-title" }, f.name),
+          el("p", { class: "hint" }, `${f.rows.toLocaleString("en")} rows · ${f.columns.length === 1 ? "one column" : `columns ${f.columns.join(", ")}`} · ${kb(f.bytes)}`)),
+        el("div", { class: "row" },
+          el("button", { onclick: () => addDataFile(f.name), title: `Upload a new ${f.name} in its place` }, "Replace…"),
+          el("button", {
+            class: "link danger", disabled: used.length || null, onclick: () => removeDataFile(f),
+            title: used.length ? "The model reads it: change what uses it first" : `Remove ${f.name} from the project`,
+          }, "Remove"))),
+      el("p", {}, used.length
+        ? el("span", {}, "Read by ", ...used.flatMap((u, i) => [i ? ", " : "", el("b", {}, u)]), ".")
+        : el("span", { class: "hint" }, "Not read by the model yet: pick ", el("b", {}, "From a data file"), " for a time, or ",
+          el("b", {}, "At the times in a data file"), say(" for how parts arrive at a source."))),
+      el("pre", { class: "data-preview" }, f.preview.join("\n") + (f.rows > f.preview.length - 1 ? "\n…" : "")));
+  };
+  content.replaceChildren(actionsBar(), statusBox(),
+    el("div", { class: "row data-bar" },
+      el("p", { class: "hint" }, "CSV files the model reads: observed times, group sizes, arrival times. A file is saved with the project as soon as it's added, and every run keeps a copy of the files it read."),
+      el("button", { class: "primary", id: "data-add", onclick: () => addDataFile() }, "Add a CSV file…")),
+    state.data.length
+      ? el("div", { class: "stack" }, ...state.data.map(card))
+      : el("div", { class: "card doc-empty", id: "data-empty" },
+        el("p", {}, "No data files yet. Add one to use observed values as they are, instead of a fitted distribution, or to replay arrivals as they happened."),
+        el("p", { class: "hint" }, "One value per row, in a column with a name in the first row. Separated by commas, semicolons or tabs; a decimal comma is fine with semicolons.")));
+}
+
+/** Uploads a file through the system's file dialog, as `name` if given (to replace one). */
+function addDataFile(name = null) {
+  const input = el("input", { type: "file", accept: ".csv,.tsv,.txt,text/csv,text/plain", style: "display: none" });
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    input.remove();
+    if (!file) return;
+    const { ok, data } = await api("POST", `projects/${encodeURIComponent(state.project)}/data`, { name: name || file.name, text: await file.text() });
+    await dataSaved(ok, data, ok ? `${data.saved.message}: saved as a new version.` : null);
+  });
+  document.body.append(input);
+  input.click();
+}
+
+async function removeDataFile(f) {
+  if (!confirm(`Remove ${f.name} from the project? Earlier versions and runs keep their copy.`)) return;
+  const { ok, data } = await api("DELETE", `projects/${encodeURIComponent(state.project)}/data/${encodeURIComponent(f.name)}`);
+  await dataSaved(ok, data, ok ? `${data.saved.message}.` : null);
+}
+
+/** After adding or removing a file: the new list, and the history with its version. */
+async function dataSaved(ok, data, text) {
+  if (ok) {
+    state.data = data.files;
+    const { data: detail } = await api("GET", `projects/${encodeURIComponent(state.project)}`);
+    if (detail?.history) state.detail.history = detail.history;
+    state.message = { kind: "ok", text };
+    scheduleCheck();
+  } else {
+    state.message = { kind: "error", text: data?.error || "The file couldn't be saved." };
+  }
+  render();
+}
+
 function panel(tree) {
   if (!state.selected) state.selected = { ...EXPERIMENT };
   const sel = state.selected;
   if (sel.definition) {
     const [, title, , editor] = DEFINITIONS.find(([id]) => id === sel.definition);
-    return el("div", { class: "definition" }, el("h3", {}, title()), el("div", { class: "kind" }, "Definition"), editor(tree));
+    return el("div", { class: "definition" }, el("h3", {}, title()),
+      el("div", { class: "kind" }, "Definition", otherTerm(sel.definition) ? ` · ${otherTerm(sel.definition)}` : ""), editor(tree));
   }
   const node = tree[sel.section]?.[sel.name];
   if (!node) { state.selected = { ...EXPERIMENT }; renderSide(); return panel(tree); }
   const p = `${sel.section}.${sel.name}`;
   const kind = { sources: "Source", servers: "Server", conveyors: "Conveyor", queues: "Queue", transports: "Transport", sinks: "Sink" }[sel.section];
-  const header = [el("h3", {}, sel.name), el("div", { class: "kind" }, kind),
+  const header = [el("h3", {}, sel.name), el("div", { class: "kind" }, kind, otherTerm(sel.section) ? ` · ${otherTerm(sel.section)}` : ""),
     el("div", { class: "field" },
       el("label", { for: "f-name" }, "Name"),
       el("div", { class: "row" },
@@ -1443,7 +1608,7 @@ function panel(tree) {
         sec("flow", "Flow", { used: !!(node.when_blocked || node.output?.rule), summary: joined(node.when_blocked && `when full: ${node.when_blocked}`, ruleName("out", node.output)) },
           field("When the conveyor is full", `${p}.when_blocked`, "select", ["wait", "drop"]),
           outputRule(tree, p, outputs)),
-        attributesSection("sources", node, setsField(tree, p, say("on each new part"))),
+        attributesSection("sources", node, setsField(tree, p, say("on each new part")), signalsField(tree, p, say("as each part arrives"))),
         costSection(p, [["per_part", say(node.restocks ? "Each part delivered" : "Each part that arrives")],
           ...(node.restocks ? [["per_order", "Each order placed"]] : [])]));
     }
@@ -1462,6 +1627,7 @@ function panel(tree) {
             placeholder: node.batch ? `${node.batch} (one batch)` : "1 (default)", fixedOnly: !!node.batch,
             hint: say("Outside these periods it takes no new parts; one in process when its slot closes is finished first.") }),
           processTime(tree, p),
+          valueAddedField(p, node),
           changeoverField(tree, p),
           splitField(tree, p)),
         sec("resources", "Resources", { used: Object.keys(units).length > 0 || !!node.gives_back?.length,
@@ -1476,7 +1642,7 @@ function panel(tree) {
         sec("flow", "Flow", { used: !!(node.input?.rule || node.output?.rule), summary: joined(ruleName("in", node.input), ruleName("out", node.output)) },
           inputRule(tree, p, inputs),
           outputRule(tree, p, outputs)),
-        attributesSection("servers", node, setsField(tree, p, say("when a part is done, before it leaves"))),
+        attributesSection("servers", node, setsField(tree, p, say("when a part is done, before it leaves")), signalsField(tree, p, say("when a part is done"))),
         costSection(p, timeRates(tree, node, node.batch ? "each batch" : "each slot")));
     }
     case "conveyors":
@@ -1496,11 +1662,28 @@ function panel(tree) {
         queueOrderField(tree, p),
         field("Target wait (for a service level)", `${p}.target_wait`, "text", [], "none, e.g. 5 min"),
         patienceField(tree, p),
+        holdField(tree, p),
         countField(say("Starts with (parts in it at the start)"), `${p}.starts_with`, "none", "f-starts-with"),
         costSection(p, [["per_part_hour", say("Per hour, each part waiting")]]));
-    default:
-      return el("div", {}, header, el("p", { class: "hint" }, say("Sinks take every part; there's nothing to set.")));
+    default: {
+      const sets = setsField(tree, p, say("as each part arrives"), true);
+      const signals = signalsField(tree, p, say("as each part arrives"));
+      return el("div", {}, header, sets || signals
+        ? el("div", {}, el("p", { class: "hint" }, say("Sinks take every part.")), sets, signals)
+        : el("p", { class: "hint" }, say("Sinks take every part; there's nothing to set.")));
+    }
   }
+}
+
+/** Whether a server's processing adds value: the report then splits each part's
+ *  time into value-added, other processing, travel and waiting (Arena's VA/NVA). */
+function valueAddedField(p, node) {
+  const path = `${p}.value_added`;
+  return el("div", { class: `field${isChanged(path) ? " changed" : ""}` },
+    el("label", { class: "check", title: say("The report shows, for each sink, how much of a part's time is spent at servers that add value, at other servers, traveling and waiting") },
+      el("input", { type: "checkbox", id: "f-value-added", checked: node.value_added ? true : null,
+        onchange: e => setChange(path, e.target.checked ? true : null) }),
+      say("Adds value (for the value-added time in the report)")));
 }
 
 /** The parts of a section's summary that are there, joined. */
@@ -1510,24 +1693,33 @@ const joined = (...parts) => parts.filter(x => x !== null && x !== undefined && 
 const ruleName = (side, rule) => rule?.rule ? `${side}: ${rule.rule.replaceAll("_", " ")}` : "";
 
 /** The attributes an object sets, as a section of its own. */
-function attributesSection(kind, node, sets) {
+function attributesSection(kind, node, sets, signals = null) {
   const names = Object.keys(node.sets || {});
-  return section(kind, "attributes", "Attributes", { used: names.length > 0, summary: names.join(", ") }, sets);
+  const sent = namesList(node.signals);
+  const tree = currentTree();
+  const title = variablesOf(tree).length || signalsAwaited(tree).length || sent.length ? "Sets and signals" : "Attributes";
+  return section(kind, "attributes", title, { used: names.length > 0 || sent.length > 0, summary: joined(names.join(", "), sent.length && `signals ${sent.join(", ")}`) }, sets, signals);
 }
 
 /** When parts arrive: a steady time between arrivals, or a rate by time of day. */
 function arrivalsField(tree, p) {
   const profile = getAt(tree, `${p}.arrivals_per_hour`);
   const restocks = getAt(tree, `${p}.restocks`);
-  const current = restocks ? "restock" : profile ? "profile" : "steady";
+  const replay = getAt(tree, `${p}.arrival_times`);
+  const current = restocks ? "restock" : replay ? "replay" : profile ? "profile" : "steady";
   const RESTOCK_FIELDS = ["restocks", "reorder_point", "order", "order_up_to", "lead_time", "review_every"];
   const mode = el("div", { class: "field" },
     el("label", { for: "f-arrivals-mode" }, say("How parts arrive")),
     el("select", {
       id: "f-arrivals-mode",
       onchange: e => batch(() => {
-        for (const f of ["interarrival", "arrivals_per_hour", "group", ...RESTOCK_FIELDS]) setChange(`${p}.${f}`, null);
-        if (e.target.value === "profile") {
+        for (const f of ["interarrival", "arrivals_per_hour", "arrival_times", "group", ...RESTOCK_FIELDS]) setChange(`${p}.${f}`, null);
+        if (e.target.value === "replay") {
+          // The file says when parts come, so the source has no shifts of its own.
+          const { file, column, unit } = newFileArgs();
+          setChange(`${p}.arrival_times`, column ? { file, column, unit } : { file, unit });
+          setChange(`${p}.schedule`, null);
+        } else if (e.target.value === "profile") {
           setChange(`${p}.arrivals_per_hour`, { "08:00-12:00": 60, "12:00-17:00": 40 });
         } else if (e.target.value === "restock") {
           const queue = Object.keys(tree.queues || {})[0] || "";
@@ -1542,8 +1734,19 @@ function arrivalsField(tree, p) {
     },
     el("option", { value: "steady", selected: current === "steady" ? true : null }, "Steadily: a time between arrivals"),
     el("option", { value: "profile", selected: current === "profile" ? true : null }, "By time of day: arrivals per hour"),
-    el("option", { value: "restock", selected: current === "restock" ? true : null }, "When ordered: to keep a queue stocked")));
+    el("option", { value: "restock", selected: current === "restock" ? true : null }, "When ordered: to keep a queue stocked"),
+    el("option", { value: "replay", selected: current === "replay" ? true : null }, "At the times in a data file")));
   if (current === "restock") return el("div", {}, mode, restockFields(tree, p));
+  if (current === "replay") {
+    const path = `${p}.arrival_times`;
+    const error = errorFor(path);
+    return el("div", {}, mode,
+      el("div", { class: `field dist${isChanged(path) ? " changed" : ""}${error ? " error" : ""}` },
+        el("label", {}, "Arrival times"),
+        dataFileControls("f-arrival-times", replay, ({ file, column, unit }) => setChange(path, column ? { file, column, unit } : { file, unit })),
+        el("div", { class: "hint" }, say("Times from the start of the run (00:00 of the first day). Every replication sees the same arrivals, and none come after the last time in the file. A part that can't get on delays the next.")),
+        error ? el("div", { class: "message" }, error.message) : null));
+  }
   if (!profile) return el("div", {}, mode, distField("Time between arrivals", `${p}.interarrival`));
   const path = `${p}.arrivals_per_hour`;
   const rows = Object.entries(profile);
@@ -2229,6 +2432,58 @@ function attributesPanel(tree) {
     names.length < 8 ? el("button", { id: "add-attribute", onclick: () => setChange(`attributes.${freeAttributeName(names)}`, { default: 0 }) }, "+ Attribute") : null);
 }
 
+const variablesOf = tree => Object.keys(tree.variables || {});
+
+/** Numbers the whole model shares (`variables:`): counters and flags. */
+function variablesPanel(tree) {
+  const names = variablesOf(tree);
+  return el("div", { class: "group", id: "variables" },
+    el("div", { class: "group-title" }, "Variables"),
+    el("p", { class: "hint", style: "margin: 0 0 8px" }, say("Numbers the whole model shares, like the parts inside an area or whether a line is on. Sources, servers and sinks change them with Sets; formulas and held queues read them. The results report each one's mean over time and its highest value.")),
+    ...names.map(v => el("div", { class: "resource" },
+      el("div", { class: "row", style: "align-items: center" },
+        el("input", { value: v, "aria-label": `variable ${v}`, "data-variable": v, onchange: e => renameVariable(v, e.target.value.trim()) }),
+        el("button", { style: "flex: 0", onclick: () => deleteVariable(v), title: `Remove ${v}` }, "Remove")),
+      field("Starts at", `variables.${v}`))),
+    el("button", { id: "add-variable", onclick: () => setChange(`variables.${freeVariableName(tree)}`, 0) }, "+ Variable"));
+}
+
+function freeVariableName(tree) {
+  const taken = [...variablesOf(tree), ...attributesOf(tree)];
+  for (let i = 1; ; i++) if (!taken.includes(`counter_${i}`)) return `counter_${i}`;
+}
+
+/** Renames a variable everywhere: the `sets` that change it and the formulas that read it. */
+function renameVariable(oldName, newName) {
+  const tree = currentTree();
+  if (newName === oldName) return;
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(newName) || FORMULA_WORDS.includes(newName) || variablesOf(tree).includes(newName) || attributesOf(tree).includes(newName)) {
+    state.message = { kind: "error", text: `“${newName}” can't be used: variable names use letters, digits and _, must be unique among variables and attributes, and can't be a word formulas use (like now, min or uniform).` };
+    return renderEditor();
+  }
+  const word = new RegExp(`\\b${oldName}\\b`, "g");
+  batch(() => {
+    setChange("variables", Object.fromEntries(Object.entries(tree.variables).map(([k, v]) => [k === oldName ? newName : k, v])));
+    rewriteFormulas(tree, text => text.replace(word, newName), k => k === oldName ? newName : k);
+    renameInDraft(`variables.${oldName}`, `variables.${newName}`, oldName, newName);
+  });
+}
+
+/** Removes a variable and stops setting it; formulas still reading it show an error. */
+function deleteVariable(name) {
+  const tree = currentTree();
+  batch(() => {
+    for (const section of ["sources", "servers", "sinks"]) {
+      for (const [node, value] of Object.entries(tree[section] || {})) {
+        if (!value?.sets || !(name in value.sets)) continue;
+        const sets = { ...value.sets }; delete sets[name];
+        setChange(`${section}.${node}.sets`, Object.keys(sets).length ? sets : null);
+      }
+    }
+    setChange(variablesOf(tree).length > 1 ? `variables.${name}` : "variables", null);
+  });
+}
+
 function freeAttributeName(names) {
   for (let i = names.length + 1; ; i++) if (!names.includes(`attribute_${i}`)) return `attribute_${i}`;
 }
@@ -2240,9 +2495,14 @@ function rewriteFormulas(tree, rewrite, renameKey = k => k) {
     const next = rewrite(measure.when);
     if (next !== measure.when) setChange(`measures.${m}.when`, next);
   }
-  for (const section of ["sources", "servers"]) {
+  for (const [q, queue] of Object.entries(tree.queues || {})) {
+    if (typeof queue.hold?.until !== "string") continue;
+    const next = rewrite(queue.hold.until);
+    if (next !== queue.hold.until) setChange(`queues.${q}.hold`, { ...queue.hold, until: next });
+  }
+  for (const section of ["sources", "servers", "sinks"]) {
     for (const [name, node] of Object.entries(tree[section] || {})) {
-      if (!node.sets) continue;
+      if (!node?.sets) continue;
       const next = Object.fromEntries(Object.entries(node.sets).map(([k, v]) => [renameKey(k), typeof v === "string" ? rewrite(v) : v]));
       if (!equal(next, node.sets)) setChange(`${section}.${name}.sets`, next);
     }
@@ -2423,8 +2683,8 @@ function renameInMeasures(tree, oldName, newName) {
 }
 
 /** The attributes a source or server sets, each with a formula. */
-function setsField(tree, p, when) {
-  const names = attributesOf(tree);
+function setsField(tree, p, when, variablesOnly = false) {
+  const names = [...(variablesOnly ? [] : attributesOf(tree)), ...variablesOf(tree)];
   if (!names.length) return null;
   const path = `${p}.sets`;
   const sets = getAt(tree, path) || {};
@@ -2445,8 +2705,116 @@ function setsField(tree, p, when) {
         el("input", { value: formula, "data-set": a, "aria-label": `formula for ${a}`, spellcheck: "false", onchange: e => update({ ...sets, [a]: e.target.value.trim() || a }) }),
         error ? el("div", { class: "message" }, error.message) : null);
     }),
-    unset.length ? el("button", { id: "add-set", onclick: () => update({ ...sets, [unset[0]]: unset[0] }) }, "+ Set an attribute") : null,
-    el("p", { class: "hint", style: "margin: 6px 0 0" }, "Formulas use attributes, now, times like 4 h, + - * / and draws like uniform(1, 10). Examples: now + 4 h, rework + 1."));
+    unset.length ? el("button", { id: "add-set", onclick: () => update({ ...sets, [unset[0]]: unset[0] }) },
+      variablesOnly ? "+ Set a variable" : variablesOf(tree).length ? "+ Set an attribute or variable" : "+ Set an attribute") : null,
+    el("p", { class: "hint", style: "margin: 6px 0 0" }, variablesOf(tree).length
+      ? "Formulas use attributes, variables, now, times like 4 h, + - * / and draws like uniform(1, 10). Examples: now + 4 h, inside + 1."
+      : "Formulas use attributes, now, times like 4 h, + - * / and draws like uniform(1, 10). Examples: now + 4 h, rework + 1."));
+}
+
+/** The signals an object sends, which held queues wait for: shown once the model holds a queue for one. */
+function signalsField(tree, p, when) {
+  const awaited = signalsAwaited(tree);
+  const sent = namesList(getAt(tree, `${p}.signals`));
+  if (!awaited.length && !sent.length) return null;
+  const path = `${p}.signals`;
+  const error = errorFor(path);
+  return el("div", { class: `field${isChanged(path) ? " changed" : ""}${error ? " error" : ""}` },
+    el("label", { for: "f-signals" }, `Sends a signal ${when}`,
+      isChanged(path) ? el("button", { class: "reset", onclick: () => resetChange(path) }, "reset") : null),
+    el("select", {
+      id: "f-signals", onchange: e => setChange(path, e.target.value || null),
+    }, el("option", { value: "", selected: !sent.length || null }, "none"),
+      ...[...new Set([...awaited, ...sent])].map(n => el("option", { value: n, selected: sent[0] === n || null }, n))),
+    sent.length > 1 ? el("p", { class: "hint" }, `Also sends ${sent.slice(1).join(", ")} (edit the model file to change those).`) : null,
+    error ? el("div", { class: "message" }, error.message) : null);
+}
+
+/** `ready` or `[ready, go]` as a list. */
+const namesList = v => v === undefined || v === null ? [] : Array.isArray(v) ? v : [v];
+/** The signals held queues wait for. */
+const signalsAwaited = tree => [...new Set(Object.values(tree.queues || {}).map(q => q.hold?.signal).filter(Boolean))];
+/** Who sends each signal: name -> ["sink shipped", ...]. */
+function signalSenders(tree) {
+  const out = {};
+  for (const section of ["sources", "servers", "sinks"]) {
+    for (const [name, node] of Object.entries(tree[section] || {})) {
+      for (const signal of namesList(node?.signals)) (out[signal] ||= []).push(name);
+    }
+  }
+  return out;
+}
+
+/** What keeps a queue's parts: nothing, a signal, or a condition on the variables (Arena's Hold). */
+function holdField(tree, p) {
+  const path = `${p}.hold`;
+  const hold = getAt(tree, path);
+  const current = !hold ? "none" : hold.until !== undefined ? "condition" : "signal";
+  const error = errorFor(path);
+  const queueName = p.split(".")[1];
+  const mode = el("select", {
+    id: "f-hold-mode",
+    onchange: e => {
+      const v = e.target.value;
+      if (v === "none") return setChange(path, null);
+      if (v === "signal") return setChange(path, { signal: hold?.signal || `release_${queueName}` });
+      setChange(path, { until: hold?.until || (variablesOf(tree)[0] ? `${variablesOf(tree)[0]} > 0` : "") });
+    },
+  }, [["none", say("No: parts go on as soon as they can")], ["signal", "Until a signal"], ["condition", "Until a condition on the variables"]]
+    .map(([v, text]) => el("option", { value: v, selected: v === current || null }, text)));
+  const parts = [el("label", { for: "f-hold-mode" }, say("Holds parts"),
+    isChanged(path) ? el("button", { class: "reset", onclick: () => resetChange(path) }, "reset") : null), mode];
+  if (current === "signal") {
+    const senders = signalSenders(tree)[hold.signal] || [];
+    const objects = [...Object.keys(tree.sources || {}), ...Object.keys(tree.servers || {}), ...Object.keys(tree.sinks || {})];
+    const sectionOf = name => ["sources", "servers", "sinks"].find(s => tree[s] && name in tree[s]);
+    parts.push(
+      el("div", { class: "params" },
+        el("label", { class: "param" }, "Signal",
+          el("input", { id: "f-hold-signal", value: hold.signal, spellcheck: "false",
+            onchange: e => {
+              const next = e.target.value.trim();
+              if (!next || next === hold.signal) return renderEditor();
+              batch(() => {
+                // The objects that sent the old name send the new one.
+                for (const name of senders) {
+                  const at = `${sectionOf(name)}.${name}.signals`;
+                  const list = [...new Set(namesList(getAt(tree, at)).map(n => n === hold.signal ? next : n))];
+                  setChange(at, list.length === 1 ? list[0] : list);
+                }
+                setChange(path, { ...hold, signal: next });
+              });
+            } })),
+        el("label", { class: "param" }, "Each lets go",
+          el("input", { id: "f-hold-releases", value: hold.releases ?? "", placeholder: "all waiting",
+            onchange: e => {
+              const raw = e.target.value.trim();
+              const next = { ...hold };
+              if (!raw || raw === "all") delete next.releases; else next.releases = /^\d+$/.test(raw) ? Number(raw) : raw;
+              setChange(path, next);
+            } }))),
+      el("label", { for: "f-hold-sender" }, "Sent by"),
+      el("select", {
+        id: "f-hold-sender",
+        onchange: e => batch(() => {
+          for (const name of senders) setChange(`${sectionOf(name)}.${name}.signals`, null);
+          if (e.target.value) setChange(`${sectionOf(e.target.value)}.${e.target.value}.signals`, hold.signal);
+        }),
+      }, el("option", { value: "", selected: !senders.length || null }, "nobody yet"),
+        ...objects.map(o => el("option", { value: o, selected: senders[0] === o || null }, `${o} (${sectionOf(o).slice(0, -1)})`))),
+      el("p", { class: "hint" }, say(senders.length
+        ? `Each part that ${senders.map(n => sectionOf(n) === "sinks" ? `reaches ${n}` : sectionOf(n) === "sources" ? `arrives at ${n}` : `finishes at ${n}`).join(" or ")} sends it; the parts waiting then go on, and later ones wait for the next.`
+        : "Pick the source, server or sink whose parts send it.")));
+  } else if (current === "condition") {
+    parts.push(
+      el("input", { id: "f-hold-until", value: hold.until, spellcheck: "false", placeholder: "inside < 5",
+        onchange: e => setChange(path, { until: e.target.value.trim() }) }),
+      el("p", { class: "hint" }, variablesOf(tree).length
+        ? `Parts wait while it's false, and go on when a change to a variable makes it true. It reads the variables: ${variablesOf(tree).join(", ")}.`
+        : "Add a variable under Definitions first: the condition reads the model's variables."));
+  }
+  if (error) parts.push(el("div", { class: "message" }, error.message));
+  return el("div", { class: `field dist${isChanged(path) ? " changed" : ""}${error ? " error" : ""}` }, ...parts);
 }
 
 /** What a source creates: one type, or a mix with shares. */
@@ -3158,3 +3526,5 @@ if (state.project) {
   loadRuns();
 }
 setInterval(() => { if (state.runs.some(r => r.status === "queued" || r.status === "running")) loadRuns(); }, 2000);
+// Another tool's terms picked in the theme picker: show them now.
+document.addEventListener("termschange", () => { if (state.detail) { renderSide(); renderEditor(); } });

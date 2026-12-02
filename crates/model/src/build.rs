@@ -7,15 +7,16 @@ use serde_saphyr::Spanned;
 use simulancer_engine::SimTime;
 use simulancer_engine::spec::{
     Arrivals, Attribute, CapacityProfile, Changeover, ConnectionKind, Conveyor, Count,
-    Distribution, Experiment, Expr, Failure, FailureClock, Fleet, InputRule, MAX_ATTRIBUTES,
+    Distribution, Experiment, Expr, Failure, FailureClock, Fleet, Hold, InputRule, MAX_ATTRIBUTES,
     MAX_CARRIED, MAX_TIMED, Measure, MeasureKind, Node, OnFailure, OrderQuantity, PacedLine,
     PartFilter, PerType, Place, QueueOrder, Resource, Restock, Routing, Schedule, Server,
-    ServerKind, Sink, Source, Spec, WhenBlocked,
+    ServerKind, SetTarget, Sink, Source, Spec, Variable, WhenBlocked,
 };
 
 use crate::ThroughputPer;
+use crate::data::{DataFiles, FileArgs, frequencies, read_column};
 use crate::diagnostic::{Diagnostic, Position};
-use crate::expr::{constant, parse_time_distribution};
+use crate::expr::{constant, parse_time_distribution_with};
 use crate::formula::{self, Kind as FormulaKind, Names};
 use crate::raw::{self, RawModel, Scalar};
 use crate::units::{DefaultUnits, Dimension, convert_number, parse_quantity};
@@ -25,8 +26,12 @@ use crate::{Costs, FORMAT, Model, Outputs, PartCost, TimeCost, Words};
 /// seconds from midnight.
 type DayPeriods<'a> = Vec<(f64, f64, f64, &'a Spanned<String>)>;
 
-pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
-    let mut b = Builder::default();
+pub(crate) fn build(raw: RawModel, data: &dyn DataFiles) -> Result<Model, Vec<Diagnostic>> {
+    let mut b = Builder {
+        defaults: DefaultUnits::default(),
+        diagnostics: Vec::new(),
+        data,
+    };
 
     if raw.format.value != FORMAT {
         b.error(
@@ -108,10 +113,68 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
             ),
         }
     }
+    // Variables share the formulas' namespace with attributes.
+    let mut variables = Vec::new();
+    let mut variable_names: Vec<&str> = Vec::new();
+    for (name, v) in &raw.variables.0 {
+        b.check_name(name);
+        if let Some(message) = formula::reserved(&name.value) {
+            b.error(name, message.replace("an attribute's", "a variable's"));
+        }
+        if attribute_kinds.iter().any(|(n, _)| *n == name.value) {
+            b.error(
+                name,
+                format!(
+                    "`{}` is already an attribute; a variable needs a name of its own",
+                    name.value
+                ),
+            );
+        }
+        let initial = match &v.value {
+            Scalar::Number(n) => Some(*n),
+            Scalar::Text(t) => t.trim().parse::<f64>().ok(),
+        };
+        match initial {
+            Some(n) if n.is_finite() => {
+                variables.push(Variable {
+                    name: name.value.clone(),
+                    initial: n,
+                });
+                variable_names.push(&name.value);
+            }
+            _ => b.error(
+                v,
+                format!(
+                    "the starting value of `{}` is a plain number, like `0`",
+                    name.value
+                ),
+            ),
+        }
+    }
     let names = Names {
         attributes: &attribute_kinds,
         entities: &entity_names,
+        variables: &variable_names,
     };
+    // Signals: named by the objects that send them, in the order first sent.
+    let mut signal_names: Vec<String> = Vec::new();
+    let mut signal_sent_at: Vec<&Spanned<raw::RawNames>> = Vec::new();
+    for sent in raw
+        .sources
+        .0
+        .iter()
+        .filter_map(|(_, s)| s.signals.as_ref())
+        .chain(raw.servers.0.iter().filter_map(|(_, s)| s.signals.as_ref()))
+        .chain(raw.sinks.0.iter().filter_map(|(_, s)| s.signals.as_ref()))
+    {
+        for signal in &sent.value.0 {
+            if !signal_names.contains(signal) {
+                signal_names.push(signal.clone());
+                signal_sent_at.push(sent);
+            }
+        }
+    }
+    let mut awaited = vec![false; signal_names.len()];
 
     // Schedules have their own namespace: only `schedule:` fields name them.
     let mut schedules = Vec::new();
@@ -235,6 +298,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
                 starts_with: None,
                 order: QueueOrder::FirstIn,
                 patience: None,
+                hold: None,
             });
         }
     }
@@ -289,6 +353,15 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
                 )
                 .map(Some),
         };
+        let hold = match &q.hold {
+            None => Some(None),
+            Some(h) => b.hold(name, h, &signal_names, &variable_names).map(|hold| {
+                if let Hold::Signal { signal, .. } = hold {
+                    awaited[signal] = true;
+                }
+                Some(hold)
+            }),
+        };
         if let (
             Some(from),
             Some(to),
@@ -296,11 +369,13 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
             Some(target_wait),
             Some(order),
             Some(patience),
-        ) = (from, to, capacity, target_wait, order, patience)
+            Some(hold),
+        ) = (from, to, capacity, target_wait, order, patience, hold)
         {
             conveyors.push(Conveyor {
                 order,
                 patience,
+                hold,
                 ..Conveyor::queue(name.value.clone(), from, to, capacity, target_wait)
             });
         }
@@ -428,6 +503,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
         let creates = b.creates(name, &s.creates, &types);
         let interarrival = match (&s.interarrival, &s.arrivals_per_hour) {
             _ if s.restocks.is_some() => b.restock(name, s, &raw).map(Arrivals::Restock),
+            _ if s.arrival_times.is_some() => b.arrival_times(name, s).map(Arrivals::Trace),
             (Some(gap), None) => b.distribution(gap).map(Arrivals::Interarrival),
             (None, Some(profile)) => b.arrival_profile(name, profile).map(Arrivals::Profile),
             (Some(gap), Some(_)) => {
@@ -492,6 +568,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
                 routing,
                 schedule,
                 sets,
+                signals: b.signals_sent(&s.signals, &signal_names),
             });
         }
     }
@@ -730,6 +807,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
                 needs,
                 takes,
                 gives_back,
+                value_added: s.value_added,
                 schedule,
                 kind,
                 failures,
@@ -738,6 +816,7 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
                 outputs,
                 routing,
                 sets,
+                signals: b.signals_sent(&s.signals, &signal_names),
             });
         }
     }
@@ -750,9 +829,27 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
                 format!("sink `{}` has no incoming conveyor or queue", name.value),
             );
         }
+        let sink = &raw.sinks.0[i].1;
+        let sets = b.sets_only_variables(name, &sink.sets, &names);
         sinks.push(Sink {
             name: name.value.clone(),
+            sets: sets.unwrap_or_default(),
+            signals: b.signals_sent(&sink.signals, &signal_names),
         });
+    }
+    for (signal, sent) in signal_names.iter().zip(&signal_sent_at) {
+        if !awaited[signal_names
+            .iter()
+            .position(|n| n == signal)
+            .expect("listed")]
+        {
+            b.error(
+                *sent,
+                format!(
+                    "no queue holds for the signal `{signal}`: give a queue `hold: {{ signal: {signal} }}`, or remove it"
+                ),
+            );
+        }
     }
     let measures = b.measures(&raw, &objects, &types, &names);
     if raw.sources.0.is_empty() {
@@ -887,6 +984,8 @@ pub(crate) fn build(raw: RawModel) -> Result<Model, Vec<Diagnostic>> {
         vehicles,
         lines,
         measures,
+        variables,
+        signals: signal_names,
         experiment: experiment.expect("no diagnostics means the experiment is valid"),
     };
     check_reachability(&spec, &raw)?;
@@ -916,9 +1015,12 @@ fn draws(e: &Expr) -> bool {
         Expr::Draw { .. } => true,
         Expr::Neg(x) | Expr::Not(x) => draws(x),
         Expr::Binary(_, a, b) => draws(a) || draws(b),
-        Expr::Value(_) | Expr::Seconds(_) | Expr::Attribute(_) | Expr::Now | Expr::IsType(_) => {
-            false
-        }
+        Expr::Value(_)
+        | Expr::Seconds(_)
+        | Expr::Attribute(_)
+        | Expr::Variable(_)
+        | Expr::Now
+        | Expr::IsType(_) => false,
     }
 }
 
@@ -1530,13 +1632,14 @@ enum End {
     To,
 }
 
-#[derive(Default)]
-struct Builder {
+struct Builder<'a> {
     defaults: DefaultUnits,
     diagnostics: Vec<Diagnostic>,
+    /// Reads the data files the model names (`file:`).
+    data: &'a dyn DataFiles,
 }
 
-impl Builder {
+impl Builder<'_> {
     fn error<T>(&mut self, at: &Spanned<T>, message: String) {
         self.diagnostics.push(Diagnostic {
             position: Position::from_location(&at.referenced),
@@ -2157,31 +2260,49 @@ impl Builder {
         &mut self,
         raw: &raw::OrderedMap<Spanned<Scalar>>,
         names: &Names,
-    ) -> Option<Vec<(usize, Expr)>> {
+    ) -> Option<Vec<(SetTarget, Expr)>> {
         let mut sets = Vec::new();
         let mut ok = true;
         for (attribute, value) in &raw.0 {
-            let Some(i) = names
+            let target = if let Some(i) = names
                 .attributes
                 .iter()
                 .position(|(n, _)| *n == attribute.value)
-            else {
+            {
+                (SetTarget::Attribute(i), names.attributes[i].1)
+            } else if let Some(i) = names.variables.iter().position(|n| *n == attribute.value) {
+                (SetTarget::Variable(i), FormulaKind::Number)
+            } else {
                 let known: Vec<String> = names
                     .attributes
                     .iter()
                     .map(|(n, _)| format!("`{n}`"))
                     .collect();
+                let variables: Vec<String> =
+                    names.variables.iter().map(|n| format!("`{n}`")).collect();
+                let list = |v: Vec<String>| {
+                    if v.is_empty() {
+                        "none".to_string()
+                    } else {
+                        v.join(", ")
+                    }
+                };
                 self.error(
                     attribute,
-                    format!(
-                        "`{}` isn't listed under `attributes` (attributes: {})",
-                        attribute.value,
-                        if known.is_empty() {
-                            "none".into()
-                        } else {
-                            known.join(", ")
-                        }
-                    ),
+                    if variables.is_empty() {
+                        format!(
+                            "`{}` isn't listed under `attributes` (attributes: {})",
+                            attribute.value,
+                            list(known)
+                        )
+                    } else {
+                        format!(
+                            "`{}` isn't listed under `attributes` or `variables` (attributes: {}; variables: {})",
+                            attribute.value,
+                            list(known),
+                            list(variables)
+                        )
+                    },
                 );
                 ok = false;
                 continue;
@@ -2191,14 +2312,14 @@ impl Builder {
                 Scalar::Text(t) => t.clone(),
             };
             match formula::parse(&text, names) {
-                Ok((expr, kind)) if kind == names.attributes[i].1 => sets.push((i, expr)),
+                Ok((expr, kind)) if kind == target.1 => sets.push((target.0, expr)),
                 Ok((_, kind)) => {
                     self.error(
                         value,
                         format!(
                             "`{}` holds {}, but `{}` is {}",
                             attribute.value,
-                            names.attributes[i].1.describe(),
+                            target.1.describe(),
                             text.trim(),
                             kind.describe()
                         ),
@@ -2212,6 +2333,134 @@ impl Builder {
             }
         }
         ok.then_some(sets)
+    }
+
+    /// A sink's `sets`: variables only, since the part leaves the model.
+    fn sets_only_variables(
+        &mut self,
+        name: &Spanned<String>,
+        raw: &raw::OrderedMap<Spanned<Scalar>>,
+        names: &Names,
+    ) -> Option<Vec<(SetTarget, Expr)>> {
+        let sets = self.sets(raw, names)?;
+        let mut ok = true;
+        for ((key, _), (target, _)) in raw.0.iter().zip(&sets) {
+            if matches!(target, SetTarget::Attribute(_)) {
+                self.error(
+                    key,
+                    format!(
+                        "sink `{}` sets only variables: `{}` is an attribute, and the part leaves the model here",
+                        name.value, key.value
+                    ),
+                );
+                ok = false;
+            }
+        }
+        ok.then_some(sets)
+    }
+
+    /// The signals an object sends, as indices into the model's signals.
+    fn signals_sent(
+        &mut self,
+        raw: &Option<Spanned<raw::RawNames>>,
+        signals: &[String],
+    ) -> Vec<usize> {
+        let Some(raw) = raw else {
+            return Vec::new();
+        };
+        for name in &raw.value.0 {
+            self.check_name(&Spanned {
+                value: name.clone(),
+                referenced: raw.referenced,
+                defined: raw.defined,
+            });
+        }
+        raw.value
+            .0
+            .iter()
+            .map(|n| signals.iter().position(|s| s == n).expect("collected"))
+            .collect()
+    }
+
+    /// A queue's `hold`: until a signal, or until a condition on the variables.
+    fn hold(
+        &mut self,
+        name: &Spanned<String>,
+        raw: &Spanned<raw::RawHold>,
+        signals: &[String],
+        variables: &[&str],
+    ) -> Option<Hold> {
+        let h = &raw.value;
+        match (&h.signal, &h.until) {
+            (Some(signal), None) => {
+                let Some(index) = signals.iter().position(|s| *s == signal.value) else {
+                    self.error(
+                        signal,
+                        format!(
+                            "no object sends the signal `{}` that queue `{}` holds for: add `signals: {}` to the server, source or sink whose parts should let them go",
+                            signal.value, name.value, signal.value
+                        ),
+                    );
+                    return None;
+                };
+                let releases = match &h.releases {
+                    None => None,
+                    Some(r) => match &r.value {
+                        raw::RawReleases::Count(n) if *n >= 1 => Some(*n),
+                        raw::RawReleases::Word(w) if w == "all" => None,
+                        _ => {
+                            self.error(
+                                r,
+                                "`releases` is how many parts each signal lets go: a whole number of at least 1, or `all`".into(),
+                            );
+                            return None;
+                        }
+                    },
+                };
+                Some(Hold::Signal {
+                    signal: index,
+                    releases,
+                })
+            }
+            (None, Some(until)) => {
+                if let Some(r) = &h.releases {
+                    self.error(r, "`releases` goes with `signal`, not with `until`".into());
+                    return None;
+                }
+                let names = Names {
+                    attributes: &[],
+                    entities: &[],
+                    variables,
+                };
+                match formula::parse(&until.value, &names) {
+                    Ok((expr, _)) if only_variables(&expr) => Some(Hold::Condition(expr)),
+                    Ok(_) => {
+                        self.error(
+                            until,
+                            format!(
+                                "queue `{}` holds until a condition on the model's variables; `now` and random draws can't be in it, since it's checked only when a variable changes",
+                                name.value
+                            ),
+                        );
+                        None
+                    }
+                    Err(message) => {
+                        self.error(until, message);
+                        None
+                    }
+                }
+            }
+            _ => {
+                self.error(
+                    raw,
+                    format!(
+                        "queue `{}` holds until a signal (`hold: {{ signal: ready }}`) or a condition (`hold: {{ until: \"free > 0\" }}`): give one of them",
+                        name.value
+                    ),
+                );
+                None
+            }
+        }
     }
 
     fn distribution(&mut self, value: &Spanned<Scalar>) -> Option<Distribution> {
@@ -2229,7 +2478,7 @@ impl Builder {
             Scalar::Number(n) => {
                 convert_number(*n, Dimension::Time, &self.defaults).and_then(constant)
             }
-            Scalar::Text(t) => parse_time_distribution(t, &self.defaults),
+            Scalar::Text(t) => parse_time_distribution_with(t, &self.defaults, self.data),
         };
         result
             .map_err(|message| self.error(at, format!("{what}{message}")))
@@ -2480,6 +2729,65 @@ impl Builder {
 
     /// A restocking source: the queue it keeps stocked, when and how much
     /// it orders, and the lead time.
+    /// Arrival times replayed from a data file (`arrival_times`), in
+    /// seconds from the start of the run, sorted.
+    fn arrival_times(
+        &mut self,
+        name: &Spanned<String>,
+        s: &raw::RawSource,
+    ) -> Option<std::sync::Arc<[f64]>> {
+        let at = s.arrival_times.as_ref()?;
+        let mut ok = true;
+        for (field, present) in [
+            (
+                "interarrival",
+                s.interarrival.as_ref().map(|v| (v.referenced, v.defined)),
+            ),
+            (
+                "arrivals_per_hour",
+                s.arrivals_per_hour
+                    .as_ref()
+                    .map(|v| (v.referenced, v.defined)),
+            ),
+            (
+                "schedule",
+                s.schedule.as_ref().map(|v| (v.referenced, v.defined)),
+            ),
+        ] {
+            if let Some((referenced, defined)) = present {
+                ok = false;
+                self.error(
+                    &Spanned { value: (), referenced, defined },
+                    format!(
+                        "source `{}` replays `arrival_times`, so it can't also have `{field}`: the file already says when parts come",
+                        name.value
+                    ),
+                );
+            }
+        }
+        let args = &at.value;
+        let scale = crate::expr::file_unit("arrival_times", args.unit.as_deref(), &self.defaults);
+        let times = scale.and_then(|scale| {
+            let mut times: Vec<f64> = read_column(self.data, &args.file, args.column.as_deref())?
+                .into_iter()
+                .map(|v| v * scale)
+                .collect();
+            times.sort_by(f64::total_cmp);
+            Ok(times)
+        });
+        match times {
+            Ok(times) if ok => Some(times.into()),
+            Ok(_) => None,
+            Err(message) => {
+                self.error(
+                    at,
+                    format!("`arrival_times` of source `{}`: {message}", name.value),
+                );
+                None
+            }
+        }
+    }
+
     fn restock(
         &mut self,
         name: &Spanned<String>,
@@ -2502,6 +2810,10 @@ impl Builder {
                     .map(|v| (v.referenced, v.defined)),
             ),
             ("group", s.group.as_ref().map(|v| (v.referenced, v.defined))),
+            (
+                "arrival_times",
+                s.arrival_times.as_ref().map(|v| (v.referenced, v.defined)),
+            ),
         ] {
             if let Some((referenced, defined)) = present {
                 self.error(
@@ -2624,6 +2936,18 @@ impl Builder {
                         format!("{what} is a whole number, `{{ min, max }}` or `discrete(1: 30%, 2: 70%)`, got `{text}`")
                     })
                     .and_then(|inner| {
+                        if let Some(args) = FileArgs::parse("discrete", inner) {
+                            let args = args?;
+                            let values = read_column(self.data, &args.file, args.column.as_deref())?;
+                            if let Some(v) = values.iter().find(|v| v.fract() != 0.0 || !ok(**v as u64)) {
+                                return Err(format!(
+                                    "the values in {what} are whole numbers from 1 to {MOST}, and {} has {v}",
+                                    args.file
+                                ));
+                            }
+                            let (values, cumulative) = frequencies(&values);
+                            return Ok((values.iter().map(|v| *v as u32).collect(), cumulative));
+                        }
                         crate::expr::discrete_items("discrete", inner, |v| {
                             v.parse::<u64>().ok().filter(|n| ok(*n)).map(|n| n as u32).ok_or_else(|| {
                                 format!("the values in {what} are whole numbers from 1 to {MOST}, got `{v}`")
@@ -3448,4 +3772,15 @@ fn observations(
         });
     }
     (out, diagnostics)
+}
+
+/// Whether a formula reads only the model's variables and numbers: no
+/// clock, no random draws (a held queue's condition).
+fn only_variables(expr: &Expr) -> bool {
+    match expr {
+        Expr::Value(_) | Expr::Seconds(_) | Expr::Variable(_) => true,
+        Expr::Attribute(_) | Expr::Now | Expr::Draw { .. } | Expr::IsType(_) => false,
+        Expr::Neg(x) | Expr::Not(x) => only_variables(x),
+        Expr::Binary(_, a, b) => only_variables(a) && only_variables(b),
+    }
 }

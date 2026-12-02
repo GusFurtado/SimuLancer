@@ -211,6 +211,25 @@ Publishes the last saved version as the next `vN`. Responses:
 | `409` | already published, or unsaved edits on disk |
 | `422` | the model, or its decisions and results, have errors |
 
+### `GET /api/v1/projects/{id}/data`
+
+The data files in the working copy's `data/` folder, which the model can read (`empirical(file: data/x.csv, ...)`, `arrival_times`):
+
+```json
+{ "files": [ { "path": "data/service.csv", "name": "service.csv", "bytes": 335, "rows": 40,
+               "columns": ["teller", "minutes"], "preview": ["teller;minutes", "ana;2.0", "..."] } ] }
+```
+
+`rows` doesn't count a header; `preview` is the first six lines as they are.
+
+### `POST /api/v1/projects/{id}/data` and `DELETE /api/v1/projects/{id}/data/{name}`
+
+```json
+{ "name": "service.csv", "text": "teller;minutes\nana;2.0\n..." }
+```
+
+Adds a file to `data/` (or replaces one with the same name) and saves a version at once ("Added data/service.csv"). The name has no folder and ends in `.csv`, `.tsv` or `.txt`; up to 32 MB. `DELETE` removes one and saves a version too, unless the saved model reads it (`409`). Both answer `{ "ok": true, "saved": <commit>, "files": [...] }` with the new list. Modelers only.
+
 ### `GET /api/v1/projects/{id}/scenarios[?version=vN]`
 
 ```json

@@ -400,6 +400,67 @@ function serverStates(container) {
   addEventListener("resize", draw);
 }
 
+/** Where the parts' time goes at each sink (Arena's VA, NVA, transfer and
+ *  wait times): once a server in the model is marked as adding value. */
+const SPENT = [
+  ["value-added time", "--failed", "Value-added"],
+  ["other processing time", "--busy", "Other processing"],
+  ["travel time", "--blocked", "Travel"],
+  ["waiting time", "--idle", "Waiting"],
+];
+
+function valueAdded(container) {
+  const sinks = data.sinks.filter(name => measure("sink", name, "value-added time"));
+  if (!sinks.length) return;
+  const legend = el("div", { class: "legend" }, ...SPENT.map(([, v, label]) => {
+    const i = el("i"); i.style.background = `var(${v})`;
+    return el("span", {}, i, label);
+  }));
+  const rows = el("div", { class: "rows" });
+  container.append(el("section", {},
+    el("h2", {}, words("Where the parts' time goes")),
+    el("p", { class: "note" }, words("Each part's time in the system, from the parts that left at each sink after warm-up: processing at servers that add value, other processing (setups included), travel along conveyors and transports, and waiting (in queues, blocked, for resources or repairs). Hover for confidence intervals.")),
+    el("div", { class: "card" }, legend, rows)));
+  const draw = () => {
+    rows.replaceChildren();
+    const width = rows.clientWidth;
+    for (const name of sinks) {
+      const parts = SPENT.map(([key, v, label]) => [measure("sink", name, key), v, label]).filter(([m]) => m && m.mean > 0);
+      const total = parts.reduce((a, [m]) => a + m.mean, 0) || 1;
+      const share = measure("sink", name, "value-added share");
+      const label = el("div", { class: "row-label" }, el("strong", {}, name),
+        el("span", {}, `${share ? fmt(share, share.mean) : ""} of the time in system adds value`));
+      const h = 24, gap = 2, r = 4;
+      const chart = svg("svg", { height: h, viewBox: `0 0 ${width} ${h}`, role: "img",
+        "aria-label": `${name}: ` + parts.map(([m, , l]) => `${l} ${fmt(m, m.mean)}`).join(", ") });
+      let x = 0;
+      parts.forEach(([m, v, partLabel], i) => {
+        const w = Math.max(0, (m.mean / total) * width - (i < parts.length - 1 ? gap : 0));
+        const first = i === 0, last = i === parts.length - 1;
+        const d = `M${x + (first ? r : 0)},0 H${x + w - (last ? r : 0)}` +
+          (last ? ` Q${x + w},0 ${x + w},${r} V${h - r} Q${x + w},${h} ${x + w - r},${h}` : ` V${h}`) +
+          ` H${x + (first ? r : 0)}` +
+          (first ? ` Q${x},${h} ${x},${h - r} V${r} Q${x},0 ${x + r},0` : ` V0`) + " Z";
+        const seg = svg("path", { d, fill: `var(${v})` });
+        hoverable(seg, () => [[`${fmt(m, m.mean)} ${ci(m)}`, `${name} · ${partLabel}`, `var(${v})`]]);
+        chart.append(seg);
+        const text = fmt(m, m.mean);
+        if (w >= text.length * 7 + 16) {
+          const t = svg("text", { x: x + 8, y: h / 2 + 4, class: "inside" });
+          t.style.fill = `var(${v.replace("--", "--on-")})`;
+          t.textContent = text;
+          t.style.pointerEvents = "none";
+          chart.append(t);
+        }
+        x += w + gap;
+      });
+      rows.append(el("div", {}, label, chart));
+    }
+  };
+  draw();
+  addEventListener("resize", draw);
+}
+
 function conveyors(container) {
   const list = data.conveyors.filter(c => measure("conveyor", c.name, "mean parts"));
   if (!list.length) return;
@@ -776,9 +837,12 @@ function fullTable(container) {
 }
 
 function footer() {
+  const replayed = data.sources.filter(s => s.replayed);
   app.append(el("footer", {},
     el("p", {}, `Means and ${Math.round(data.confidence * 100)}% Student-t confidence intervals over ${data.replications} independent replications. ` +
       `Statistics exclude the first ${duration(data.warmup)} of each replication (warm-up).`),
+    ...(replayed.length ? [el("p", {}, `${replayed.map(s => `${s.name} replays ${s.replayed.toLocaleString("en")} arrival times`).join(", ")} from a data file, the same in every replication: ` +
+      "the intervals cover the model's other randomness, not how arrivals vary from one period to the next.")] : []),
     el("p", {}, `Rerun with the same model file and seed to reproduce these numbers exactly.`)));
 }
 
@@ -788,6 +852,7 @@ expectations();
 observations();
 ownMeasures(app);
 serverStates(app);
+valueAdded(app);
 queues(app);
 conveyors(app);
 costs(app);
