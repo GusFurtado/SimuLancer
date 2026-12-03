@@ -7,7 +7,7 @@ SimuLancer is one program. `simulancer serve` runs the web pages (`/` lists the 
 
 ## Option 1: binary + systemd
 
-Download `simulancer-<version>-x86_64-linux.tar.gz` from the [releases page](https://github.com/GusFurtado/SimuLancer/releases), then:
+Download `simulancer-<version>-x86_64-linux.tar.gz` from the [releases page](https://github.com/SimuLancer/simulancer/releases), then:
 
 ```sh
 tar xzf simulancer-*-x86_64-linux.tar.gz && cd simulancer-*-x86_64-linux

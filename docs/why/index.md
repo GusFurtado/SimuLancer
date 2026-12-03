@@ -20,7 +20,7 @@ For two of them there's a page of their own, with how each is sold, an estimate 
 | **SimPy** | Open source (MIT) | Free | The full library | Wherever Python runs | Python code | Python |
 | **SimuLancer** | Open source (MIT or Apache-2.0) | Free | The full program | Linux, Windows, macOS, or Docker. Users: any browser | YAML text | None: the model is data, plus a small formula language |
 
-Checked on 2026-11-25 against the vendors' own pages where they exist (see [Sources](#sources)). Vendors change editions and limits often: if something here is out of date, [open an issue](https://github.com/GusFurtado/SimuLancer/issues). ProModel and WITNESS aren't in the table yet.
+Checked on 2026-11-25 against the vendors' own pages where they exist (see [Sources](#sources)). Vendors change editions and limits often: if something here is out of date, [open an issue](https://github.com/SimuLancer/simulancer/issues). ProModel and WITNESS aren't in the table yet.
 
 Two things stand out. First, the open-source tools aren't new: JaamSim and SimPy have been around for years, and the problems below aren't solved just by publishing the source. JaamSim is a desktop program for modelers, and SimPy is a library for programmers. SimuLancer aims at something neither does: a model that engineers review like code and managers question in plain language, with the statistics done for them. Second, a few commercial tools have moved: AnyLogic models are XML with Git built in, and FlexSim can save XML. They're the exceptions.
 
@@ -75,9 +75,9 @@ Be clear about what you give up:
 |---|---|---|
 | Closed file formats | Models are plain YAML; results are JSON, CSV and JSON Lines; the formats are documented and versioned. | done |
 | Skills don't transfer | No proprietary scripting language: the model is data, plus a small, documented formula language for distributions. | done |
-| No migration path | The model is readable text and the engine is open, so it can be converted or reimplemented. There are no importers, but the pages for [Arena](arena.md#arenas-concepts-in-simulancer) and [Simio](simio.md#simios-concepts-in-simulancer) map every concept onto SimuLancer's, for rebuilding a model by hand ([#88](https://github.com/GusFurtado/SimuLancer/issues/88)). | partial |
+| No migration path | The model is readable text and the engine is open, so it can be converted or reimplemented. There are no importers, but the pages for [Arena](arena.md#arenas-concepts-in-simulancer) and [Simio](simio.md#simios-concepts-in-simulancer) map every concept onto SimuLancer's, for rebuilding a model by hand ([#88](https://github.com/SimuLancer/simulancer/issues/88)). | partial |
 | Consulting ecosystem | Models are readable enough that an organization can own them, with separate pages for building the model (Modeling) and for deciding with it (Simulation), so nobody depends on an outside expert to operate the tool. | partial |
-| Vendor survival risk | Open source, and written to be picked up: a [contributor guide](https://github.com/GusFurtado/SimuLancer/blob/main/CONTRIBUTING.md), an [architecture](../architecture.md) map, a [format specification](../format.md) another program could implement, and design decisions recorded with their reasons. It still has one maintainer. | partial |
+| Vendor survival risk | Open source, and written to be picked up: a [contributor guide](https://github.com/SimuLancer/simulancer/blob/main/CONTRIBUTING.md), an [architecture](../architecture.md) map, a [format specification](../format.md) another program could implement, and design decisions recorded with their reasons. It still has one maintainer. | partial |
 
 ## 3. Old architecture
 
@@ -138,7 +138,7 @@ Be clear about what you give up:
 | Too much hidden in the GUI | The text file is the source of truth. The web app, drawing included, edits it, so nothing lives only in the GUI. | done |
 | Implicit default behavior | Tie-breaking, blocking and failure rules are documented; routing and merging rules are required whenever there's a choice. | done |
 | Too many overlapping features | One way to express each thing. | done |
-| Abstraction leaks, weak programming | A deliberately small model language that grows as real models need it: attributes, variables, formulas, signals and held queues, plus the API for anything beyond it. No scripting language, on purpose ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)). | partial |
+| Abstraction leaks, weak programming | A deliberately small model language that grows as real models need it: attributes, variables, formulas, signals and held queues, plus the API for anything beyond it. No scripting language, on purpose ([#103](https://github.com/SimuLancer/simulancer/issues/103)). | partial |
 | Hard to model non-standard systems | Lines, cells, stores and service systems: failures, part types, shared resources, shifts, batches, assembly and splitting, restocking, vehicles, paced lines, attributes, priorities, conditional routing and customers who give up. Several of them are checked against exact results. Conveyors accumulate or not (the whole belt stops). Variables, signals and queues that hold parts until a signal or a condition cover Arena's Assign, Hold and Signal. No scripting language. See [Model files](../models.md). | partial |
 
 ## 6. Data integration

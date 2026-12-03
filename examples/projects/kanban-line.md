@@ -16,7 +16,7 @@ bars_long  → saw_long  ─┘                   └→ long_shelf  → pick_lo
 
 SimuLancer has no kanban object. The model builds the loop from three general tools:
 
-- **The cards are resources the shafts carry.** Each saw `takes` a card as it starts a shaft. The shaft keeps the card on the floor and on the shelf, and `pack` gives it back (`gives_back`). A saw without a free card waits, so the cards cap the shafts of each length on the floor and on the shelf together. See [Resources parts carry](https://www.gustavofurtado.com/SimuLancer/models/#resources-parts-carry).
+- **The cards are resources the shafts carry.** Each saw `takes` a card as it starts a shaft. The shaft keeps the card on the floor and on the shelf, and `pack` gives it back (`gives_back`). A saw without a free card waits, so the cards cap the shafts of each length on the floor and on the shelf together. See [Resources parts carry](https://simulancer.github.io/simulancer/models/#resources-parts-carry).
 - **One set of cards per length, each taken at that length's saw.** `takes` belongs to a server, not to a part type. A card taken at the lathe would be the same for both lengths, so each length has its own saw and its own cards. The grinder sends each shaft to its shelf by type (`by_type`).
 - **Orders filled from the shelf.** An order is assembled with a shaft of its length (`assembles`), so it waits only while its shelf is empty. `keeps_clock_of` times the shipment from the order, and the order queue's `target_wait` of one minute counts the orders filled from stock.
 

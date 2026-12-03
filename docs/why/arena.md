@@ -45,7 +45,7 @@ What the worksheet leaves out:
 
 - **People's time**, the largest cost with either tool. Building and validating a model takes the same thinking in both. Rebuilding existing Arena models in SimuLancer is a one-time cost on top, covered at the [end of this page](#moving-a-model-over).
 - **Consultants**, if you use them. With Arena, model work is often bought from certified partners.
-- **Support.** Arena comes with Rockwell's support while you pay maintenance. SimuLancer has no paid support: you get the source, the docs and the [issue tracker](https://github.com/GusFurtado/SimuLancer/issues).
+- **Support.** Arena comes with Rockwell's support while you pay maintenance. SimuLancer has no paid support: you get the source, the docs and the [issue tracker](https://github.com/SimuLancer/simulancer/issues).
 
 The training figure is AnyLogic's published price for a public course, used as a reference. The workstation range is our estimate for a Windows machine with enough memory and a graphics card for 3D. The server range assumes a small machine is enough, which the [benchmarks](../performance.md) support.
 
@@ -77,7 +77,7 @@ The training figure is AnyLogic's published price for a public course, used as a
 ## What you give up
 
 - **3D.** Arena animates in 3D; SimuLancer in 2D.
-- **Some logic modules** (Search, Match, Pickup, Dropoff) and Arena's **SIMAN blocks**. Hold and Signal have a counterpart (a queue's `hold`, an object's `signals`), and so do global variables (`variables`), but there's no scripting language: the model language grows a step at a time as real models need it ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)). Pull production needs none of it: kanban and CONWIP cards are resources the parts carry, as in the [Kanban line template](../guides/templates.md).
+- **Some logic modules** (Search, Match, Pickup, Dropoff) and Arena's **SIMAN blocks**. Hold and Signal have a counterpart (a queue's `hold`, an object's `signals`), and so do global variables (`variables`), but there's no scripting language: the model language grows a step at a time as real models need it ([#103](https://github.com/SimuLancer/simulancer/issues/103)). Pull production needs none of it: kanban and CONWIP cards are resources the parts carry, as in the [Kanban line template](../guides/templates.md).
 - **Most custom statistics** (Record, Statistic): a model can [measure](../models.md#measures-measures) the time between two points, parts through an object and parts in some objects together, by part type or condition, but not any expression it records.
 - **Costs split by value-added and non-value-added time.** The times themselves are there (`value_added: true` on a server; see below), and so are costs: rates per hour on resources and servers, per part and per hour of waiting (see [Costs](../guides/costs.md)).
 - **Reading and writing files** during a run.
@@ -162,7 +162,7 @@ There's no importer: Arena's `.doe` files are binary and undocumented. Rebuild t
 
 ## Sources
 
-Checked on 2026-11-28. Prices change: if one here is out of date, [open an issue](https://github.com/GusFurtado/SimuLancer/issues).
+Checked on 2026-11-28. Prices change: if one here is out of date, [open an issue](https://github.com/SimuLancer/simulancer/issues).
 
 - Arena: [Wikipedia](https://en.wikipedia.org/wiki/Arena_(software)) (history, SIMAN, VBA, editions, OptQuest add-on, student edition), [Technology Counter](https://technologycounter.com/products/arena-simulation) (yearly or one-time payment, price on request), [system requirements](https://www.rockwellautomation.com/en-ie/products/software/arena-simulation/support/system-requirements.html) and [academic editions](https://www.rockwellautomation.com/en-gb/products/software/arena-simulation/academic.html) (checked on 2026-11-25).
 - ExtendSim: [pricing](https://extendsim.com/products/purchase/pricing).
