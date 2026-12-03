@@ -83,7 +83,7 @@ results:
 ### `GET /api/v1/health`
 
 ```json
-{ "status": "ok", "version": "0.3.0", "runs": { "queued": 0, "running": 1 } }
+{ "status": "ok", "version": "0.4.0", "runs": { "queued": 0, "running": 1 } }
 ```
 
 For load balancers and monitoring.

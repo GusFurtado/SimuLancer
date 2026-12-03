@@ -9,7 +9,7 @@ SimuLancer is one program, `simulancer`, for Linux, Windows and macOS. Its comma
     Each release on the [releases page](https://github.com/SimuLancer/simulancer/releases) has a static Linux binary (x86_64) packed with the examples, the documentation and the deploy files. Set `v` to the latest version listed there:
 
     ```sh
-    v=v0.3.0
+    v=v0.4.0
     base=https://github.com/SimuLancer/simulancer/releases/download/$v
     curl -LO $base/simulancer-$v-x86_64-linux.tar.gz
     curl -LO $base/simulancer-$v-x86_64-linux.tar.gz.sha256
@@ -47,7 +47,7 @@ SimuLancer is one program, `simulancer`, for Linux, Windows and macOS. Its comma
 === "Docker"
 
     ```sh
-    docker run -d --name simulancer -p 127.0.0.1:8080:8080 -v simulancer-data:/data ghcr.io/gusfurtado/simulancer:latest
+    docker run -d --name simulancer -p 127.0.0.1:8080:8080 -v simulancer-data:/data ghcr.io/simulancer/simulancer:latest
     ```
 
     The image runs the web app and includes git. Open <http://localhost:8080>.
