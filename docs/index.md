@@ -12,8 +12,8 @@ queueing theory on every build.
 It is one static binary or one small Docker image, with no database and no license server, so
 it runs on a laptop, a CI job or a shared server for the whole team.
 
-[![Release](https://img.shields.io/github/v/release/GusFurtado/SimuLancer)](https://github.com/GusFurtado/SimuLancer/releases)
-[![CI](https://github.com/GusFurtado/SimuLancer/actions/workflows/ci.yml/badge.svg)](https://github.com/GusFurtado/SimuLancer/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SimuLancer/simulancer)](https://github.com/SimuLancer/simulancer/releases)
+[![CI](https://github.com/SimuLancer/simulancer/actions/workflows/ci.yml/badge.svg)](https://github.com/SimuLancer/simulancer/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](about.md#license)
 
 !!! warning "Early development"

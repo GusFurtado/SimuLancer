@@ -2,7 +2,7 @@
 
 Open-source discrete event simulation. Models are plain YAML files: you can diff them, review them, test them and run them headless.
 
-**Documentation:** [gustavofurtado.com/SimuLancer](https://www.gustavofurtado.com/SimuLancer/), with a tutorial, the model format, the methods, the HTTP API, and [why it exists](https://www.gustavofurtado.com/SimuLancer/why/): the problems with commercial simulation tools and a comparison.
+**Documentation:** [simulancer.github.io/simulancer](https://simulancer.github.io/simulancer/), with a tutorial, the model format, the methods, the HTTP API, and [why it exists](https://simulancer.github.io/simulancer/why/): the problems with commercial simulation tools and a comparison.
 
 > Early development. Sources, accumulating conveyors, queues, servers with failures, sinks, part types, part attributes set with formulas, shared resources, shifts, batches and assembly; validated against queueing theory. The model format is described in [docs/models.md](docs/models.md).
 
@@ -58,7 +58,7 @@ One static Linux binary (about 6 MB, plus git on the system) or a 41 MB Docker i
 docker run -d -p 127.0.0.1:8080:8080 -v simulancer-data:/data ghcr.io/gusfurtado/simulancer:latest
 ```
 
-`docs/deploy.md` covers the systemd service (`deploy/simulancer.service`), HTTPS and logins through your reverse proxy (`deploy/nginx.conf`), sizing, backups and upgrades. The binary is on the [releases page](https://github.com/GusFurtado/SimuLancer/releases); tagging a version (`git tag v0.1.0 && git push --tags`) publishes both.
+`docs/deploy.md` covers the systemd service (`deploy/simulancer.service`), HTTPS and logins through your reverse proxy (`deploy/nginx.conf`), sizing, backups and upgrades. The binary is on the [releases page](https://github.com/SimuLancer/simulancer/releases); tagging a version (`git tag v0.1.0 && git push --tags`) publishes both.
 
 ## Routing and merging
 

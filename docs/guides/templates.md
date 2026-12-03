@@ -1,6 +1,6 @@
 # The templates
 
-New projects can start from a template, a complete model with its documentation, decisions and results already set up. Each shows a few patterns at work; their files are in [`examples/`](https://github.com/GusFurtado/SimuLancer/tree/main/examples), and each project's README explains how it was modeled and what it leaves out.
+New projects can start from a template, a complete model with its documentation, decisions and results already set up. Each shows a few patterns at work; their files are in [`examples/`](https://github.com/SimuLancer/simulancer/tree/main/examples), and each project's README explains how it was modeled and what it leaves out.
 
 | Template | What it shows | Patterns |
 |---|---|---|

@@ -70,7 +70,7 @@ listed = b.js("return [...document.querySelectorAll('.door.project h2')].map(h =
 check(listed == ["Bike assembly", "Two cells"], f"projects listed: {listed}")
 check(b.js("return document.querySelector('[data-project=two-cells] a[href=\"simulation?project=two-cells\"]')") is not None, "two cells can be run")
 docs = "document.querySelector('a[aria-label=Documentation]')"
-check(b.js(f"return {docs}?.href") == "https://www.gustavofurtado.com/SimuLancer/" and b.js(f"return {docs}.target") == "_blank", "the documentation is a link away")
+check(b.js(f"return {docs}?.href") == "https://simulancer.github.io/simulancer/" and b.js(f"return {docs}.target") == "_blank", "the documentation is a link away")
 b.screenshot(f"{out}/1-landing.png")
 
 # --- Build: a new project, drawn in the browser. ---------------------------------

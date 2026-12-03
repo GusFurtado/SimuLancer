@@ -6,11 +6,11 @@ SimuLancer is one program, `simulancer`, for Linux, Windows and macOS. Its comma
 
 === "Download (Linux)"
 
-    Each release on the [releases page](https://github.com/GusFurtado/SimuLancer/releases) has a static Linux binary (x86_64) packed with the examples, the documentation and the deploy files. Set `v` to the latest version listed there:
+    Each release on the [releases page](https://github.com/SimuLancer/simulancer/releases) has a static Linux binary (x86_64) packed with the examples, the documentation and the deploy files. Set `v` to the latest version listed there:
 
     ```sh
     v=v0.3.0
-    base=https://github.com/GusFurtado/SimuLancer/releases/download/$v
+    base=https://github.com/SimuLancer/simulancer/releases/download/$v
     curl -LO $base/simulancer-$v-x86_64-linux.tar.gz
     curl -LO $base/simulancer-$v-x86_64-linux.tar.gz.sha256
     sha256sum -c simulancer-$v-x86_64-linux.tar.gz.sha256
@@ -23,7 +23,7 @@ SimuLancer is one program, `simulancer`, for Linux, Windows and macOS. Its comma
 
 === "Windows"
 
-    Download `simulancer-<version>-x86_64-windows.zip` from the [releases page](https://github.com/GusFurtado/SimuLancer/releases) and unzip it. It has `simulancer.exe`, the examples and the documentation. In PowerShell, in that folder:
+    Download `simulancer-<version>-x86_64-windows.zip` from the [releases page](https://github.com/SimuLancer/simulancer/releases) and unzip it. It has `simulancer.exe`, the examples and the documentation. In PowerShell, in that folder:
 
     ```powershell
     .\simulancer.exe --version
@@ -33,7 +33,7 @@ SimuLancer is one program, `simulancer`, for Linux, Windows and macOS. Its comma
 
 === "macOS"
 
-    Download `simulancer-<version>-aarch64-macos.tar.gz` (Apple silicon) or `-x86_64-macos.tar.gz` (Intel) from the [releases page](https://github.com/GusFurtado/SimuLancer/releases), then:
+    Download `simulancer-<version>-aarch64-macos.tar.gz` (Apple silicon) or `-x86_64-macos.tar.gz` (Intel) from the [releases page](https://github.com/SimuLancer/simulancer/releases), then:
 
     ```sh
     tar xzf simulancer-*-macos.tar.gz
@@ -57,8 +57,8 @@ SimuLancer is one program, `simulancer`, for Linux, Windows and macOS. Its comma
     You need a recent stable Rust (install it with [rustup](https://rustup.rs)) and git. It builds on Linux, Windows and macOS.
 
     ```sh
-    git clone https://github.com/GusFurtado/SimuLancer.git
-    cd SimuLancer
+    git clone https://github.com/SimuLancer/simulancer.git
+    cd simulancer
     cargo build --release
     ./target/release/simulancer --version
     ```

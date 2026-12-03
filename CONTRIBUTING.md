@@ -47,7 +47,7 @@ The format is versioned (`simulancer/0.1`). Until 1.0 a release may change it, a
 
 - **Bugs:** what you ran (the model file, or the smallest one that shows it), what you expected and what happened. `simulancer --version` helps.
 - **Features:** the real system you're trying to model and what's missing, more than the solution you have in mind.
-- Issues labeled [good first issue](https://github.com/GusFurtado/SimuLancer/labels/good%20first%20issue) are small and self-contained.
+- Issues labeled [good first issue](https://github.com/SimuLancer/simulancer/labels/good%20first%20issue) are small and self-contained.
 
 ## License
 

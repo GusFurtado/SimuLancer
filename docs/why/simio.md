@@ -46,7 +46,7 @@ What the worksheet leaves out:
 
 - **People's time**, the largest cost with either tool. Building and validating a model takes the same thinking in both. Rebuilding existing Simio models in SimuLancer is a one-time cost on top, covered at the [end of this page](#moving-a-model-over).
 - **Implementation and consultants**, which the guide above puts in the tens of thousands for a Simio deployment.
-- **Support.** Simio comes with the vendor's support while you pay. SimuLancer has no paid support: you get the source, the docs and the [issue tracker](https://github.com/GusFurtado/SimuLancer/issues).
+- **Support.** Simio comes with the vendor's support while you pay. SimuLancer has no paid support: you get the source, the docs and the [issue tracker](https://github.com/SimuLancer/simulancer/issues).
 
 The training figure is AnyLogic's published price for a public course, used as a reference. The workstation range is our estimate for a Windows machine with enough memory and a graphics card for Simio's 3D views. The server range assumes a small machine is enough, which the [benchmarks](../performance.md) support.
 
@@ -77,14 +77,14 @@ The training figure is AnyLogic's published price for a public course, used as a
 ## What you give up
 
 - **3D**, Gantt charts and planning. SimuLancer animates in 2D and is for design decisions, not daily schedules.
-- **Processes** and add-on process triggers. SimuLancer's logic is attributes, variables, formulas, routing rules and held queues; there's no process language, and the model language grows a step at a time as real models need it ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)).
+- **Processes** and add-on process triggers. SimuLancer's logic is attributes, variables, formulas, routing rules and held queues; there's no process language, and the model language grows a step at a time as real models need it ([#103](https://github.com/SimuLancer/simulancer/issues/103)).
 - **Data tables** and binding them to spreadsheets or databases.
 - **Your own objects:** there's no way to build a new kind of object.
 - **Workers that move**, and task sequences on a server.
 - **Schedules with capacity values** (only on or off), schedules and failures for vehicles, and count-based failures.
 - **Most custom statistics** (tally, state and output statistics): a model can [measure](../models.md#measures-measures) the time between two points, parts through an object and parts in some objects together, by part type or condition, but not any expression.
 - **Input analysis** beyond fitting: input parameters, and how much the inputs' sample size adds to the results' uncertainty.
-- **Optimization** over more than two decisions at once: OptQuest's search. KN selection over every combination of two decisions is there ([#99](https://github.com/GusFurtado/SimuLancer/issues/99)).
+- **Optimization** over more than two decisions at once: OptQuest's search. KN selection over every combination of two decisions is there ([#99](https://github.com/SimuLancer/simulancer/issues/99)).
 - **Maturity.** A vendor with support, courses and consultants. SimuLancer is young, has one maintainer, and its model format can still change.
 
 If your models depend on processes or scheduling, SimuLancer isn't a replacement yet. Most line, cell, warehouse and service models don't.
@@ -157,10 +157,10 @@ The biggest difference is where parts wait:
 | **Rate table** | `arrivals_per_hour` by time of day |
 | **Work schedule** and day patterns | Schedules (`shifts`, `days`): on or off, weekly. A schedule can't set a capacity value per period |
 | **Changeover matrix** | `changeover` per pair of part types |
-| **Data tables**, table row referencing | Not yet: values per part type go in the model (process time per type, routes by type). Reading inputs from files or databases is [#102](https://github.com/GusFurtado/SimuLancer/issues/102) |
+| **Data tables**, table row referencing | Not yet: values per part type go in the model (process time per type, routes by type). Reading inputs from files or databases is [#102](https://github.com/SimuLancer/simulancer/issues/102) |
 | **Sequence tables** | Partly: `by_type` routing at each object |
 | **States**, **Events** (Fire, Wait) | Attributes (per part), variables (model states: `variables`), signals (`signals:` fires one; a queue's `hold: { signal: … }` waits for it) and holds on a condition (`hold: { until: "…" }`) |
-| **Processes** and add-on process triggers | None: logic is `sets` (on a source, server or sink), formulas, routing rules, signals and held queues ([#103](https://github.com/GusFurtado/SimuLancer/issues/103)) |
+| **Processes** and add-on process triggers | None: logic is `sets` (on a source, server or sink), formulas, routing rules, signals and held queues ([#103](https://github.com/SimuLancer/simulancer/issues/103)) |
 | **Functions** | Formulas on attributes, variables and `now` |
 | **Elements**: failure | `failures` on a server |
 | **Elements**: material (bill of materials) | An assembly's kit (`assembles`); restocking a queue from a source (`restocks`, `reorder_point`) |
@@ -196,7 +196,7 @@ Rebuild the model object by object with the tables above, starting from the temp
 
 ## Sources
 
-Checked on 2026-11-28. Prices change: if one here is out of date, [open an issue](https://github.com/GusFurtado/SimuLancer/issues).
+Checked on 2026-11-28. Prices change: if one here is out of date, [open an issue](https://github.com/SimuLancer/simulancer/issues).
 
 - Simio: [academic licensing](https://www.simio.com/academic-licensing/) (free, equivalent to RPS, non-commercial), [commercial download](https://www.simio.com/commercial-download-simio) (Trial, Academic and Student models don't open in commercial versions), [trial edition](https://www.simio.com/trial-edition-download) (30 days, models tied to the machine), [installing on a Mac](https://myaccount.simio.com/articles/KB_SoftwareBestPractices/How-to-Install-Simio-on-a-Mac-26-6-2024) (checked on 2026-11-25).
 - Simio price and deployment estimates: [Software Finder](https://softwarefinder.com/manufacturing-software/simio) (October 2026), which bases them on "publicly available third-party information and industry benchmarks".

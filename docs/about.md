@@ -3,8 +3,8 @@
 ## License
 
 SimuLancer is licensed under either of the
-[Apache License 2.0](https://github.com/GusFurtado/SimuLancer/blob/main/LICENSE-APACHE) or the
-[MIT license](https://github.com/GusFurtado/SimuLancer/blob/main/LICENSE-MIT), at your option.
+[Apache License 2.0](https://github.com/SimuLancer/simulancer/blob/main/LICENSE-APACHE) or the
+[MIT license](https://github.com/SimuLancer/simulancer/blob/main/LICENSE-MIT), at your option.
 
 ## Credits
 
@@ -18,7 +18,7 @@ The web pages use no third-party code and no web fonts. The wordmark is set in
 
 ## Contributing
 
-[`CONTRIBUTING.md`](https://github.com/GusFurtado/SimuLancer/blob/main/CONTRIBUTING.md) has the details: tests, pull requests and where decisions are recorded. [Architecture](architecture.md) is the map of the code, and the [format specification](format.md) the reference for the files.
+[`CONTRIBUTING.md`](https://github.com/SimuLancer/simulancer/blob/main/CONTRIBUTING.md) has the details: tests, pull requests and where decisions are recorded. [Architecture](architecture.md) is the map of the code, and the [format specification](format.md) the reference for the files.
 
 Build and test with Cargo:
 
@@ -39,7 +39,7 @@ request:
 UPDATE_PINNED=1 cargo test -p simulancer --test pinned
 ```
 Design decisions and open questions are recorded in
-[`DECISIONS.md`](https://github.com/GusFurtado/SimuLancer/blob/main/DECISIONS.md); read the
+[`DECISIONS.md`](https://github.com/SimuLancer/simulancer/blob/main/DECISIONS.md); read the
 relevant section before changing how something works.
 
 This site is built with [MkDocs Material](https://squidfunk.github.io/mkdocs-material/). To

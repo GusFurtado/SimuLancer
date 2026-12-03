@@ -181,7 +181,7 @@
   A deliberately broken accumulation rule makes the replay test fail. The rendered look can't be checked here: there's no display on the server.
 
 - **Demo:** `viewer/demo/` holds replication 1 of the conveyor-line example (`events.jsonl.gz`, about 650 KB, plus `layout.json`). The viewer opens it when started without arguments, e.g. from the Android Godot Editor, where the Rust CLI can't run. `make_demo.sh` regenerates it byte for byte (`gzip -n`), and `run_all.sh` fails if the committed demo doesn't match the current CLI. The viewer reads `.jsonl.gz` as well as `.jsonl`.
-- **Repository:** `GusFurtado/simulancer` on GitHub, private for now (2026-10-09), so the tablet can pull the viewer. It's meant to go public later.
+- **Repository:** `GusFurtado/simulancer` on GitHub, private for now (2026-10-09), so the tablet can pull the viewer. It's meant to go public later. (Public since 2026-11-25; `SimuLancer/simulancer` since 2026-12-03.)
 
 ## Routing and merging (implemented 2026-10-09)
 
@@ -982,6 +982,13 @@ Also fixed while drawing them: conveyor labels go on the longest segment, beside
 - **Banner:** the Dragoon's banner from the same set (castle and moon), fit to the width and faded into the shadow color, with the icon, the wordmark ("Simu" in the moon's cream, "Lancer" in `#E05252`, since `#C62828` sinks into the dark) and "Open-source discrete event simulation" in Montserrat. Two cuts: `docs/assets/readme-banner.webp` (1280×540, rounded transparent corners, heads the README) and `.github/social-preview.png` (1280×640, square, uploaded by hand under Settings → Social preview, since GitHub has no API for it).
 - **Brand color, kept to a few places:** a `--brand` token (`#C62828`) colors "Lancer" in the wordmark and a thin line along the top of the Modeling and Simulation bars. Controls stay blue and the state colors are unchanged, since red already means errors and orange a blocked server. Superseded by the class themes (2026-11-25): the accent now follows the theme, while `--brand` keeps the wordmark crimson.
 - **Wordmark:** "SimuLancer" in Montserrat Bold (with the font's kerning), outlined to SVG so the pages load no font: "Simu" in the text color, "Lancer" in the brand color.
+
+## The SimuLancer organization (2026-12-03)
+
+- **Why:** SimuLancer becomes an ecosystem: the app, and a Python package that grows out of the user's earlier `siamese-optimizer` (line optimization by the V-graph, with SimuLancer as its engine and its view). Both live under the **SimuLancer** organization on GitHub instead of the user's profile.
+- **Repositories, in lowercase like the binary, the crates, the image and the package:** `SimuLancer/simulancer` (this one; it was `GusFurtado/SimuLancer`) and `SimuLancer/simulancer-python` (it was `GusFurtado/siamese-optimizer`, moved with its history). GitHub redirects the old addresses of the repositories, their releases and git remotes.
+- **Documentation** moves from `gustavofurtado.com/SimuLancer/` (which a repository gets only on the user's profile) to `simulancer.github.io/simulancer/`. The pages' **?** link, the README, the docs and the deploy files point there.
+- **Docker image:** the next release publishes `ghcr.io/simulancer/simulancer` (the release job names it after the repository). Images up to v0.3.0 stay at `ghcr.io/gusfurtado/simulancer`, and the docs keep that address until the first image is out at the new one.
 
 ## Class themes (2026-11-25)
 
