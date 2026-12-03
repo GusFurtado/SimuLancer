@@ -454,6 +454,7 @@ The decision on #103 (2026-11-28) was to grow the model language a step at a tim
 - `.gitattributes` keeps LF on every platform (pinned results are compared byte for byte), and git runs with `core.autocrlf=false` for projects.
 - Releases add `x86_64-windows` (.zip, MSVC with a static C runtime, so no installer), `aarch64-macos` and `x86_64-macos` (.tar.gz), each with its SHA-256. The binaries aren't code-signed or notarized: Getting started says how to get past SmartScreen and Gatekeeper. No signing (the user, 2026-11-28): a certificate and Apple's developer account cost money every year, and the priority is the Linux server; the desktop binaries are for trying SimuLancer on one's own computer.
 - The release workflow also runs (build and package only) in pull requests that change it, so a broken matrix shows before a tag.
+- **Tested at release only (2026-12-03):** the Windows and macOS tests left the pull requests' CI for the release workflow, where the release and the Docker image wait for them. The user's call: neither platform is a priority, and macOS runners often weren't picked up within 15 minutes, which held pull requests up and needed reruns. The cost: a platform-only bug (like #148's `powf`) shows at the next release instead of in its pull request, to be fixed before tagging again. The test job also runs in a pull request that changes `release.yml`.
 
 ## Packaging and deployment (implemented 2026-10-09)
 
