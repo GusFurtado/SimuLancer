@@ -19,6 +19,7 @@ The same model with the same seed gives byte-identical files, whatever the numbe
 - **Headline tiles:** throughput and time in system at the sinks, how often sources were stopped or lost parts, and the total cost and cost per part when the model has [costs](models.md#costs). Each comes with its 95% confidence interval and the range across replications.
 - **The model's measures:** each of the model's own [measures](models.md#measures-measures), with what it measures and its confidence interval.
 - **Where each server's time goes:** busy, blocked (its output was full), failed and idle (nothing to work on), as shares of its capacity over the measured time (over its shifts, for a server with a schedule).
+- **The line's V-graph**, when the model is a serial line: each machine's rate while working and after failures, the bottleneck at the tip, and the buffers between machines in time of the bottleneck's output, with whether each one covers an average stop of the machine beside it and makes it up before the next. See [The V-graph of a line](methods/v-graph.md).
 - **Where the parts' time goes**, once a server is marked `value_added`: for each sink, a part's time in system split into value-added processing, other processing, travel and waiting, and the value-added share. See [Servers](models.md#servers).
 - **How full the conveyors run:** mean parts against capacity, and how often each conveyor was full.
 - **Queues:** how many wait on average and at most, how long each waits (mean and 90th percentile), the share served within the target wait where the model sets one, and how often a limited queue is full.
@@ -76,6 +77,8 @@ The model's own [measures](models.md#measures-measures) are in `measures` like t
 `expectations` (when the model has [expected results](models.md#expected-results-expect)) has one entry per expectation, with its limits in standard units, the mean and half-width, and `met`.
 
 `observations` (when the model has [observed values](models.md#observed-values-observed)) has one entry per observed result: the values and their mean, the model's mean and half-width, the difference with its 95% interval, and the `verdict` (`consistent`, `close` or `off`).
+
+`line` (when the model is a serial line) holds the [V-graph](methods/v-graph.md): `machines` in line order (`nominal_rate` and `effective_rate` in parts per hour, `availability`, `mean_repair` and `between_stops` in seconds, and the measured `busy`, `blocked`, `failed` and `idle` shares), `buffers` from the source to the sink (`capacity` in parts, `time` in seconds of the bottleneck's output, and for a buffer between machines `protects`: the `side`, the `machine` whose stops it absorbs, the parts an average stop `needed`, whether it's `covered`, the `recovery` time and whether it's `in_time`), `bottleneck` and `bottleneck_measured`, `arrivals` and the measured `throughput` in parts per hour. A rate that isn't known (a process time by part type) is `null`.
 
 `precision_check` has one entry per key result. `scale` is `relative` (the half-width as a share of the mean) or `points` (shares of time, where 0.01 is one point); `replications_needed` is filled in when the interval is wider than `wanted`.
 

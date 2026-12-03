@@ -113,6 +113,7 @@
   th { color: var(--muted); font-weight: 500; }
   td { font-variant-numeric: tabular-nums; }
   td.group { color: var(--ink); font-weight: 600; padding-top: 14px; }
+  .vg-machines th:nth-child(2), .vg-machines td:nth-child(2) { text-align: right; }
   .table-wrap { overflow-x: auto; }
 
   .tooltip {
@@ -459,6 +460,184 @@ function valueAdded(container) {
   };
   draw();
   addEventListener("resize", draw);
+}
+
+/** A serial line's V-graph (issue #158): each machine's rate in line order, the
+ *  bottleneck at the tip, and the buffers between machines as the gaps, in time
+ *  of the bottleneck's output. Computed by the engine (`line` in summary.json). */
+function vGraph(container) {
+  const L = data.line;
+  if (!L) return;
+  const rate = v => v === null || v === undefined ? "n/a" : `${v.toFixed(1)} /h`;
+  const pct = v => v === null || v === undefined ? "n/a" : `${(v * 100).toFixed(1)}%`;
+  const parts = n => `${+n.toFixed(1)} ${n === 1 ? WORDS.one : WORDS.many}`;
+  const machines = L.machines;
+  const tip = machines.find(m => m.name === L.bottleneck);
+  const inner = L.buffers.slice(1, -1);
+
+  const said = [];
+  if (tip) {
+    let s = `The bottleneck is ${tip.name}, at ${rate(tip.effective_rate)} after failures.`;
+    if (L.bottleneck_measured === tip.name) s += " The run agrees: it was the machine working (or down) the most.";
+    else if (L.bottleneck_measured) s += ` In the run, ${L.bottleneck_measured} was the machine working (or down) the most: variability, blocking and starving move the bottleneck around.`;
+    said.push(s);
+  } else {
+    said.push("Some machines' process time depends on the part type, so their rate isn't known and the line has no single bottleneck here; the chart shows what is known.");
+  }
+  if (tip && L.arrivals !== null && L.arrivals > tip.effective_rate) {
+    said.push(words(`Arrivals (${rate(L.arrivals)}) are faster than the bottleneck (${rate(tip.effective_rate)}): the line can't keep up, so parts pile up before it or the source stops.`));
+  }
+  const issues = [];
+  for (const b of inner) {
+    const p = b.protects;
+    if (!p) continue;
+    const far = machines.find(m => m.name === p.machine);
+    const verb = p.side === "upstream" ? "refill" : "empty";
+    if (!p.covered) {
+      issues.push(words(`${b.name} holds ${parts(b.capacity)}, less than one average stop of ${p.machine} needs (${duration(far.mean_repair)} at ${rate(tip.effective_rate)} = ${parts(p.needed)}).`));
+    }
+    if (p.in_time === false) {
+      issues.push(p.recovery === null
+        ? `${b.name} never makes up a stop of ${p.machine}: ${p.machine} isn't faster than the bottleneck, so the buffer can't ${verb} again.`
+        : words(`After an average stop of ${p.machine}, ${b.name} takes ${duration(p.recovery)} to ${verb} again (${parts(Math.min(p.needed, b.capacity ?? Infinity))}), but ${p.machine} runs only ${duration(far.between_stops)} between stops: the buffer falls further behind with each one. ${p.machine} needs to be faster.`));
+    }
+  }
+  if (tip && !issues.length && inner.some(b => b.protects && b.protects.in_time !== null)) {
+    said.push("Every buffer between machines covers an average stop of the machine beside it, and makes it up before that machine's next stop.");
+  }
+
+  const body = el("div", { class: "card" });
+  const legend = el("div", { class: "legend" });
+  const key = (label, style) => {
+    const i = el("i"); i.style.cssText = `height: 0; border-radius: 0; border-top: 2px ${style}; width: 16px;`;
+    return el("span", {}, i, label);
+  };
+  legend.append(key("Rate after failures", "solid var(--accent)"), key("Rate while working", "dashed var(--ink-2)"));
+  if (L.throughput !== null) legend.append(key("Measured throughput", "solid var(--ink)"));
+  if (L.arrivals !== null) legend.append(key("Arrivals", "dotted var(--muted)"));
+  const plot = el("div");
+  body.append(legend, plot);
+  container.append(el("section", {},
+    el("h2", {}, "The line's V-graph"),
+    ...said.map(s => el("p", {}, s)),
+    issues.length ? el("ul", {}, ...issues.map(s => el("li", {}, s))) : "",
+    el("p", { class: "note" }, words(
+      "Machines in line order, with their rate in parts per hour: while working (capacity ÷ mean process time) and after failures (× availability). " +
+      "The bottleneck is the tip of the V; the machines around it should get faster the farther they are, so they can refill (upstream) or empty (downstream) a buffer after a stop. " +
+      "The gap between two machines is the buffer between them, in time of the bottleneck's output.")),
+    body,
+    lineTable(L, rate, pct)));
+
+  const draw = () => {
+    plot.replaceChildren();
+    const width = body.clientWidth - 40, height = 300;
+    // The horizontal lines' labels go in the right margin, clear of the points.
+    const left = 52, right = 104, top = 28, bottom = 74, pad = 36;
+    const n = machines.length;
+    // Gaps: proportional to each buffer's time, with a minimum; no limit = the widest.
+    const times = inner.map(b => b.time);
+    const known = times.filter(t => t !== null);
+    const room = width - left - right - 2 * pad, min = Math.min(56, room / Math.max(1, n - 1));
+    const total = known.reduce((a, t) => a + t, 0);
+    const widest = known.length ? Math.max(...known) : 1;
+    const weights = times.map(t => t === null ? widest : t);
+    const sum = weights.reduce((a, t) => a + t, 0) || 1;
+    const gaps = weights.map(w => min + (w / sum) * (room - min * (n - 1)));
+    const xs = [left + pad];
+    gaps.forEach(g => xs.push(xs[xs.length - 1] + g));
+    const values = [...machines.flatMap(m => [m.nominal_rate, m.effective_rate]), L.throughput, L.arrivals].filter(v => v !== null && v !== undefined);
+    const yt = ticks(Math.min(...values) * 0.92, Math.max(...values) * 1.04, 4);
+    const lo = yt[0], hi = yt[yt.length - 1];
+    const y = v => top + (1 - (v - lo) / (hi - lo)) * (height - top - bottom);
+    const chart = svg("svg", { height, viewBox: `0 0 ${width} ${height}`, role: "img",
+      "aria-label": "The line's V-graph. " + said.join(" ") + " " + issues.join(" ") });
+    for (const v of yt) {
+      chart.append(svg("line", { x1: left, x2: width - right, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 }));
+      const t = svg("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" });
+      t.textContent = `${+v.toPrecision(6)} /h`;
+      chart.append(t);
+    }
+    const flats = [[L.arrivals, ["var(--muted)", 1.5, "2 4"], "arrivals"], [L.throughput, ["var(--ink)", 1.5, ""], "measured"]]
+      .filter(([v]) => v !== null && v !== undefined);
+    // Two labels closer than a line of text: push the lower one down.
+    const ly = flats.map(([v]) => y(v) + 4);
+    if (ly.length === 2 && Math.abs(ly[0] - ly[1]) < 13) {
+      const [a, b] = ly[0] < ly[1] ? [0, 1] : [1, 0];
+      ly[b] = ly[a] + 13;
+    }
+    flats.forEach(([v, style, label], i) => {
+      chart.append(svg("line", { x1: left, x2: width - right, y1: y(v), y2: y(v), stroke: style[0], "stroke-width": style[1], "stroke-dasharray": style[2] }));
+      const t = svg("text", { x: width - right + 8, y: ly[i], fill: "var(--ink-2)" });
+      t.textContent = `${label} ${rate(v)}`;
+      chart.append(t);
+    });
+    const path = key => machines.map((m, i) => m[key] === null ? null : [xs[i], y(m[key])])
+      .reduce((d, p, i, all) => p === null ? d : d + `${i && all[i - 1] ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`, "");
+    chart.append(svg("path", { d: path("nominal_rate"), fill: "none", stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "5 4" }));
+    chart.append(svg("path", { d: path("effective_rate"), fill: "none", stroke: "var(--accent)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    machines.forEach((m, i) => {
+      if (m.nominal_rate !== null) chart.append(svg("circle", { cx: xs[i], cy: y(m.nominal_rate), r: 3, fill: "var(--surface)", stroke: "var(--ink-2)", "stroke-width": 1.5 }));
+      const label = svg("text", { x: xs[i], y: height - bottom + 18, "text-anchor": "middle", fill: "var(--ink)" });
+      label.textContent = m.name;
+      chart.append(label);
+      if (m === tip) {
+        const t = svg("text", { x: xs[i], y: height - bottom + 32, "text-anchor": "middle", fill: "var(--ink-2)" });
+        t.textContent = "bottleneck";
+        chart.append(t);
+      }
+      if (m.effective_rate === null) return;
+      const isTip = m === tip;
+      const dot = svg("circle", { cx: xs[i], cy: y(m.effective_rate), r: isTip ? 7 : 5, fill: "var(--accent)", stroke: "var(--surface)", "stroke-width": 2, class: "dot" });
+      hoverable(dot, () => [
+        [rate(m.effective_rate), `${m.name} · after failures${isTip ? " · bottleneck" : ""}`, cssVar("--accent")],
+        [rate(m.nominal_rate), `while working (capacity ${m.capacity})`],
+        [pct(m.availability), "available"],
+        ...(m.busy === null ? [] : [[`${pct(m.busy)} busy · ${pct(m.blocked)} blocked · ${pct(m.failed)} failed · ${pct(m.idle)} idle`, "measured"]]),
+      ]);
+      chart.append(dot);
+    });
+    // Each buffer between two machines, under the gap it makes.
+    inner.forEach((b, k) => {
+      const cx = (xs[k] + xs[k + 1]) / 2, cy = height - bottom + 46;
+      const p = b.protects;
+      const warn = p && (!p.covered || p.in_time === false);
+      const t = svg("text", { x: cx, y: cy, "text-anchor": "middle", fill: "var(--ink-2)" });
+      t.textContent = `${warn ? "⚠ " : ""}${b.name}`;
+      const t2 = svg("text", { x: cx, y: cy + 14, "text-anchor": "middle" });
+      t2.textContent = b.capacity === null ? "no limit" : `${b.capacity} · ${b.time === null ? "?" : duration(b.time)}`;
+      const hit = svg("rect", { x: cx - (xs[k + 1] - xs[k]) / 2 + 4, y: cy - 14, width: Math.max(8, xs[k + 1] - xs[k] - 8), height: 34, fill: "transparent" });
+      hoverable(hit, () => [
+        [b.capacity === null ? "no limit" : parts(b.capacity), `${b.name} (${b.kind}), ${b.from} → ${b.to}`],
+        ...(b.time === null ? [] : [[duration(b.time), "of the bottleneck's output"]]),
+        ...(!p ? [] : [
+          [`${parts(p.needed)} for an average stop`, `${p.side} of the bottleneck: covers ${p.machine}${p.covered ? "" : " · not enough"}`],
+          ...(p.in_time === null ? [] : [[p.recovery === null ? "never" : duration(p.recovery), `to make up a stop${p.in_time ? "" : " · too slow"}`]]),
+        ]),
+      ]);
+      chart.append(t, t2, hit);
+    });
+    plot.append(chart);
+  };
+  draw();
+  addEventListener("resize", draw);
+}
+
+/** The V-graph's numbers: machines, then the buffers between them. */
+function lineTable(L, rate, pct) {
+  const row = (cells, head) => el("tr", {}, ...cells.map(c => el(head ? "th" : "td", {}, c)));
+  const machines = el("table", { class: "vg-machines" },
+    el("thead", {}, row(["Machine", "Capacity", "While working", "Available", "After failures", "Busy", "Blocked", "Failed", "Idle"], true)),
+    el("tbody", {}, ...L.machines.map(m => row([m.name + (m.name === L.bottleneck ? " (bottleneck)" : ""), m.capacity,
+      rate(m.nominal_rate), pct(m.availability), rate(m.effective_rate), pct(m.busy), pct(m.blocked), pct(m.failed), pct(m.idle)]))));
+  const buffers = el("table", {},
+    el("thead", {}, row(["Buffer", "Between", "Holds", "Bottleneck time", "Absorbs stops of", "A stop needs", "Made up in"], true)),
+    el("tbody", {}, ...L.buffers.map(b => {
+      const p = b.protects;
+      return row([b.name, `${b.from} → ${b.to}`, b.capacity ?? "no limit", b.time === null ? "" : duration(b.time),
+        p ? `${p.machine} (${p.side})` : "", p ? (+p.needed.toFixed(1)).toString() + (p.covered ? "" : " · not enough") : "",
+        !p || p.in_time === null ? "" : (p.recovery === null ? "never" : duration(p.recovery)) + (p.in_time ? "" : " · too slow")]);
+    })));
+  return el("div", { class: "table-wrap", style: "margin-top: 12px" }, machines, el("div", { style: "height: 12px" }), buffers);
 }
 
 function conveyors(container) {
@@ -852,6 +1031,7 @@ expectations();
 observations();
 ownMeasures(app);
 serverStates(app);
+vGraph(app);
 valueAdded(app);
 queues(app);
 conveyors(app);

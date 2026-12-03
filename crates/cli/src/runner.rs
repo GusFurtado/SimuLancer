@@ -125,6 +125,7 @@ pub fn execute(model: &Model, options: &RunOptions, out_dir: &Path) -> Result<Ru
     let precision = precision::check(&spec, &measures, options.key_results);
     let expectations = expect::check(&expected, &measures);
     let observations = observed::compare(&observed, &measures);
+    let line = crate::line::check(&spec, &measures);
 
     let write = |name: &str, f: &dyn Fn(&Path) -> std::io::Result<()>| -> Result<PathBuf, String> {
         let path = out_dir.join(name);
@@ -136,6 +137,7 @@ pub fn execute(model: &Model, options: &RunOptions, out_dir: &Path) -> Result<Ru
         precision: precision.as_ref(),
         expectations: &expectations,
         observations: &observations,
+        line: line.as_ref(),
     };
     let mut files = vec![
         write("report.html", &|p| {

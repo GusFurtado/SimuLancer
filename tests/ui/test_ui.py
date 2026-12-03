@@ -365,6 +365,10 @@ measures = b.js("return document.querySelector('iframe.report').contentDocument.
 check("throughput of box" in measures, "per-type measures in the report")
 check("waiting for resources" in measures and "operator" in measures, "resource measures in the report")
 check("off shift" in measures, "schedule measures in the report")
+# Two machines in a row: the report draws the line's V-graph (the packer's time is by part type).
+report_doc = "document.querySelector('iframe.report').contentDocument"
+check(b.js(f"return [...{report_doc}.querySelectorAll('h2')].some(h => h.textContent === \"The line's V-graph\")"), "a line's report has its V-graph")
+check("process time depends on the part type" in measures and b.js(f"return {report_doc}.querySelectorAll('.vg-machines tbody tr').length") == 2, "the V-graph says what it can't know")
 # New projects record an animation.
 click_text(".results-bar button", "Animation")
 b.wait("return document.querySelector('.animation canvas') !== null", 30)

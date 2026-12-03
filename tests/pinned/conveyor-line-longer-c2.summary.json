@@ -637,5 +637,79 @@
       "expected": "the mean between 70.0% and 85.0%",
       "text": "Lathe busy: 79.1% ± 0.4%, expected the mean between 70.0% and 85.0% · met"
     }
-  ]
+  ],
+  "line": {
+    "source": "arrivals",
+    "sink": "shipping",
+    "arrivals": 60.0,
+    "machines": [
+      {
+        "name": "lathe",
+        "capacity": 1,
+        "process_time": 50.0,
+        "nominal_rate": 72.0,
+        "availability": 0.8490566037735848,
+        "effective_rate": 61.13207547169811,
+        "mean_repair": 480.00000000000006,
+        "between_stops": 2700.0,
+        "busy": 0.7905408143892747,
+        "blocked": 0.0297790732978395,
+        "failed": 0.14312949840941355,
+        "idle": 0.03655061390347221
+      },
+      {
+        "name": "mill",
+        "capacity": 1,
+        "process_time": 52.0,
+        "nominal_rate": 69.23076923076923,
+        "availability": 0.8571428571428571,
+        "effective_rate": 59.340659340659336,
+        "mean_repair": 600.0,
+        "between_stops": 3600.0,
+        "busy": 0.8229691674899691,
+        "blocked": 0.0,
+        "failed": 0.13193309443287038,
+        "idle": 0.045097738077160485
+      }
+    ],
+    "buffers": [
+      {
+        "name": "c1",
+        "kind": "conveyor",
+        "from": "arrivals",
+        "to": "lathe",
+        "capacity": 24,
+        "time": 1456.0000000000002,
+        "protects": null
+      },
+      {
+        "name": "c2",
+        "kind": "conveyor",
+        "from": "lathe",
+        "to": "mill",
+        "capacity": 32,
+        "time": 1941.3333333333335,
+        "protects": {
+          "side": "upstream",
+          "machine": "lathe",
+          "needed": 7.912087912087912,
+          "covered": true,
+          "recovery": 15900.0,
+          "in_time": false
+        }
+      },
+      {
+        "name": "c3",
+        "kind": "conveyor",
+        "from": "mill",
+        "to": "shipping",
+        "capacity": 12,
+        "time": 728.0000000000001,
+        "protects": null
+      }
+    ],
+    "bottleneck": "mill",
+    "bottleneck_measured": "mill",
+    "throughput": 56.9613888888889
+  }
 }

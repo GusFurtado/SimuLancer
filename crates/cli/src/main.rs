@@ -5,6 +5,7 @@ mod expect;
 mod files;
 mod fit;
 mod kn;
+mod line;
 mod markdown;
 mod measures;
 mod observed;
