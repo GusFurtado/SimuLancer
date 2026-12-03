@@ -983,6 +983,29 @@ Also fixed while drawing them: conveyor labels go on the longest segment, beside
 - **Brand color, kept to a few places:** a `--brand` token (`#C62828`) colors "Lancer" in the wordmark and a thin line along the top of the Modeling and Simulation bars. Controls stay blue and the state colors are unchanged, since red already means errors and orange a blocked server. Superseded by the class themes (2026-11-25): the accent now follows the theme, while `--brand` keeps the wordmark crimson.
 - **Wordmark:** "SimuLancer" in Montserrat Bold (with the font's kerning), outlined to SVG so the pages load no font: "Simu" in the text color, "Lancer" in the brand color.
 
+## The V-graph of a line (2026-12-03, issue #158)
+
+The idea comes from `siamese-optimizer`, the project's predecessor: plot a line's machines in order by rate, the bottleneck at the tip of the V, the machines on either side faster the farther they are, and the buffers as the gaps. See `docs/methods/v-graph.md`.
+
+- **The engine computes it, not the Python package** (the user's call, after asking whose job it is). The engine knows the model's semantics (capacities by time, batches, process times by part type, failures, queues against conveyors) and has the measured results. The app, the CLI, the API and the package all read the same numbers. `crates/cli/src/line.rs` builds it after the measures; it goes in `summary.json` (`line`) and the report.
+- **Where in the UI:** the report only, as a result, under *Where each server's time goes*. Nothing goes on the Simulation page or the Modeling page.
+- **Only serial lines:** one source, one sink, two or more single or batch servers one after another (one way in and out each), and a connection between each two. A rework loop, a split, an assembly or a paced line gets nothing, so the report of any other model is unchanged ("shown when used"). The issue proposed a line saying why a model isn't a line; that was dropped as noise for the models that were never meant to be lines.
+- **Rates from the model:**
+  - while working = capacity ÷ mean process time, using the largest capacity when it varies by time of day;
+  - availability = 1 / (1 + Σ downtime ÷ uptime);
+  - after failures = while working × availability.
+
+  Resources, changeovers and shifts are left to the simulation. A process time by part type has no single rate (`null`), so the line has no bottleneck by rates: a rate weighted by the part mix would be a guess about the mix at each machine.
+- **Two bottlenecks, side by side:** by rates (the lowest rate after failures), and by the run (the largest busy + failed share). When they differ, the report says that variability, blocking and starving move it.
+- **Buffers in time of the bottleneck's output** (the user's choice), so buffers between machines of different speeds compare. A buffer between two machines absorbs the stops of the machine on the far side from the bottleneck.
+- **Two checks per buffer:**
+  - Does it cover an average stop (mean repair × the bottleneck's rate)?
+  - Does it make that stop up before the machine's next one? That is, parts taken ÷ (the machine's rate − the bottleneck's) < its uptime between stops.
+
+  The first version compared the time to refill the whole buffer, which flagged every buffer of a sensible line. What a stop takes is what has to come back. When the stop isn't made up in time, the report says the machine needs to be faster: that's the V-graph's lesson, and a bigger buffer only delays it.
+- **The `bottling-line` example** is a five-machine V around a filler. It exists for the docs' image (`tests/ui/docs-screenshots.sh` retakes it) and as a test.
+- **Results don't change.** `summary.json` gains an optional section, so the format stays `simulancer-summary/0.1`. The pinned copies of the two line examples gained it.
+
 ## The SimuLancer organization (2026-12-03)
 
 - **Why:** SimuLancer becomes an ecosystem: the app, and a Python package that grows out of the user's earlier `siamese-optimizer` (line optimization by the V-graph, with SimuLancer as its engine and its view). Both live under the **SimuLancer** organization on GitHub instead of the user's profile.

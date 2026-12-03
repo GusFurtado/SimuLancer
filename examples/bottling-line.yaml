@@ -1,0 +1,55 @@
+format: simulancer/0.1
+name: bottling-line
+description: >
+  A five-machine bottling line built as a V around the filler: the machines get faster
+  the farther they are from it, so the buffers can refill or empty after a stop.
+  The report's V-graph shows which buffers keep up with their neighbours' stops.
+parts: { one: bottle, many: bottles }
+
+entities:
+  bottle: {}
+
+sources:
+  depalletizer:
+    creates: bottle
+    interarrival: "40 s"            # 90 bottles an hour, a little more than the filler can take
+    when_blocked: wait              # it stops while the infeed is full
+
+servers:
+  rinser:
+    process_time: "34 s"
+    failures:
+      - { name: jam, uptime: "exponential(40 min)", downtime: "exponential(4 min)" }
+  filler:                           # the key machine: the tip of the V
+    process_time: "40 s"
+    failures:
+      - { name: valve, uptime: "exponential(90 min)", downtime: "exponential(6 min)" }
+  capper:
+    process_time: "36 s"
+    failures:
+      - { name: jam, uptime: "exponential(30 min)", downtime: "exponential(3 min)" }
+  labeler:
+    process_time: "33 s"
+    failures:
+      - { name: glue, uptime: "exponential(25 min)", downtime: "exponential(5 min)" }
+  packer:
+    process_time: "30 s"
+    failures:
+      - { name: jam, uptime: "exponential(60 min)", downtime: "exponential(8 min)" }
+
+queues:
+  infeed: { from: depalletizer, to: rinser, capacity: 40 }
+  b1: { from: rinser, to: filler, capacity: 20 }
+  b2: { from: filler, to: capper, capacity: 6 }
+  b3: { from: capper, to: labeler, capacity: 12 }
+  b4: { from: labeler, to: packer, capacity: 30 }
+  outfeed: { from: packer, to: pallets }
+
+sinks:
+  pallets: {}
+
+experiment:
+  replications: 30
+  run_length: "5 d"
+  warmup: "8 h"
+  seed: 20261203

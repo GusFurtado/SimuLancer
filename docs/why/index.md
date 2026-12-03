@@ -155,7 +155,7 @@ Be clear about what you give up:
 | Clumsy data input | Models are YAML (easy to generate) and scenarios are change sets sent through the API. No database connectors yet. | partial |
 | Rigid output formats | A JSON summary, long-format CSV, a JSON Lines event log and a self-contained HTML report. See [Results](../results.md). | done |
 | Weak input modeling | Nine distributions, including Weibull, gamma, empirical (from observed values) and discrete, and arrival rates by time of day. `simulancer fit` suggests a distribution for a column of observed times. The Modeling page fits a CSV file too (**Fit from data…**). `empirical` and `discrete` can read a column of a data file kept with the project, and a source can replay the arrival times in one. No correlated inputs or input uncertainty yet. | partial |
-| Disconnected from modern data tools | Replication values and the event log come in Parquet as well as CSV and JSON, so pandas, R, DuckDB or Power BI read them directly. No Python package yet. | partial |
+| Disconnected from modern data tools | Replication values and the event log come in Parquet as well as CSV and JSON, so pandas, R, DuckDB or Power BI read them directly. The [Python package](https://simulancer.github.io/simulancer-python/) (`pip install simulancer`) runs and compares models from a notebook, with the results as DataFrames. | done |
 
 ## 7. Statistics and methodology
 

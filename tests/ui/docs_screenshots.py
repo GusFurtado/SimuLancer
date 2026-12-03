@@ -9,7 +9,7 @@ data folder) and Firefox, then converts the screenshots for docs/images/.
 import base64, sys, time
 from marionette import Browser
 
-url, port, out, report = sys.argv[1].rstrip("/"), int(sys.argv[2]), sys.argv[3], sys.argv[4]
+url, port, out, report, line_report = sys.argv[1].rstrip("/"), int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
 b = Browser(port)
 b.call("WebDriver:SetWindowRect", {"width": 1400, "height": 900})
 
@@ -173,3 +173,10 @@ b.wait("return [...document.querySelectorAll('h2')].some(h => h.textContent === 
 section = b.call("WebDriver:FindElement", {"using": "xpath", "value": "//h2[text()='Warm-up check']/.."})["value"]
 data = b.call("WebDriver:TakeScreenshot", {"id": list(section.values())[0], "full": False})["value"]
 open(f"{out}/warmup-check.png", "wb").write(base64.b64decode(data))
+
+# 7. The V-graph of the bottling line (docs/methods/v-graph.md): the chart's card.
+b.go("file://" + line_report)
+b.wait("return [...document.querySelectorAll('h2')].some(h => h.textContent === \"The line's V-graph\")")
+card = b.call("WebDriver:FindElement", {"using": "xpath", "value": "//h2[text()=\"The line's V-graph\"]/../div[contains(@class, 'card')]"})["value"]
+data = b.call("WebDriver:TakeScreenshot", {"id": list(card.values())[0], "full": False})["value"]
+open(f"{out}/v-graph.png", "wb").write(base64.b64decode(data))

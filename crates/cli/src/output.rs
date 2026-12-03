@@ -74,6 +74,8 @@ pub struct Checks<'a> {
     pub precision: Option<&'a PrecisionCheck>,
     pub expectations: &'a [Outcome],
     pub observations: &'a [observed::Outcome],
+    /// The V-graph, when the model is a serial line.
+    pub line: Option<&'a crate::line::LineCheck>,
 }
 
 /// A self-contained HTML report: the template with the results embedded as
@@ -90,6 +92,7 @@ pub fn write_report(
         precision,
         expectations,
         observations,
+        line,
     } = *checks;
     let node = |n: Node| match n {
         Node::Source(i) => &spec.sources[i].name,
@@ -111,6 +114,7 @@ pub fn write_report(
         "precision_check": precision,
         "expectations": expectations,
         "observations": observations,
+        "line": line,
         "sources": spec.sources.iter().map(|s| {
             let mut source = json!({
                 "name": s.name,
@@ -190,6 +194,9 @@ struct SummaryFile<'a> {
     /// The real system's observed values against the model's.
     #[serde(skip_serializing_if = "<[observed::Outcome]>::is_empty")]
     observations: &'a [observed::Outcome],
+    /// The V-graph, when the model is a serial line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<&'a crate::line::LineCheck>,
 }
 
 #[derive(Serialize)]
@@ -219,11 +226,13 @@ pub fn write_summary(
         precision,
         expectations,
         observations,
+        line,
     } = *checks;
     let e = &spec.experiment;
     let file = SummaryFile {
         expectations,
         observations,
+        line,
         warmup_check: warmup,
         precision_check: precision,
         format: "simulancer-summary/0.1",
