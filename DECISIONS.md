@@ -1012,7 +1012,7 @@ The idea comes from `siamese-optimizer`, the project's predecessor: plot a line'
 - **Why:** SimuLancer becomes an ecosystem: the app, and a Python package that grows out of the user's earlier `siamese-optimizer` (line optimization by the V-graph, with SimuLancer as its engine and its view). Both live under the **SimuLancer** organization on GitHub instead of the user's profile.
 - **Repositories, in lowercase like the binary, the crates, the image and the package:** `SimuLancer/simulancer` (this one; it was `GusFurtado/SimuLancer`) and `SimuLancer/simulancer-python` (it was `GusFurtado/siamese-optimizer`, moved with its history). GitHub redirects the old addresses of the repositories, their releases and git remotes.
 - **Documentation** moves from `gustavofurtado.com/SimuLancer/` (which a repository gets only on the user's profile) to `simulancer.github.io/simulancer/`. The pages' **?** link, the README, the docs and the deploy files point there.
-- **Docker image:** the next release publishes `ghcr.io/simulancer/simulancer` (the release job names it after the repository). Images up to v0.3.0 stay at `ghcr.io/gusfurtado/simulancer`, and the docs keep that address until the first image is out at the new one.
+- **Docker image:** the next release publishes `ghcr.io/simulancer/simulancer` (the release job names it after the repository). Images up to v0.3.0 stay at `ghcr.io/gusfurtado/simulancer`, and the docs keep that address until the first image is out at the new one. v0.4.0 is that first image: its release points the docs to `ghcr.io/simulancer/simulancer`.
 
 ## Class themes (2026-11-25)
 
