@@ -78,10 +78,10 @@ The training figure is AnyLogic's published price for a public course, used as a
 
 - **3D**, Gantt charts and planning. SimuLancer animates in 2D and is for design decisions, not daily schedules.
 - **Processes** and add-on process triggers. SimuLancer's logic is attributes, variables, formulas, routing rules and held queues; there's no process language, and the model language grows a step at a time as real models need it ([#103](https://github.com/SimuLancer/simulancer/issues/103)).
-- **Data tables** and binding them to spreadsheets or databases.
+- **Data tables** read and written during a run, and binding them to spreadsheets or databases. SimuLancer reads columns of CSV files kept with the project ([Using observed data](../models.md#using-observed-data)), but doesn't write during a run.
 - **Your own objects:** there's no way to build a new kind of object.
 - **Workers that move**, and task sequences on a server.
-- **Schedules with capacity values** (only on or off), schedules and failures for vehicles, and count-based failures.
+- **Schedules and failures for vehicles**, and count-based failures. (A capacity that changes with the time of day is there: [Capacity by time of day](../models.md#capacity-by-time-of-day).)
 - **Most custom statistics** (tally, state and output statistics): a model can [measure](../models.md#measures-measures) the time between two points, parts through an object and parts in some objects together, by part type or condition, but not any expression.
 - **Input analysis** beyond fitting: input parameters, and how much the inputs' sample size adds to the results' uncertainty.
 - **Optimization** as broad as OptQuest's: SimuLancer searches up to six decisions locally, one step at a time, for one key result. There's no global search, and no objective with constraints such as the least cost with throughput at least 60 /h yet ([#159](https://github.com/SimuLancer/simulancer/issues/159)).
@@ -105,7 +105,7 @@ The biggest difference is where parts wait:
 | Entity (`ModelEntity`) | Part (`parts: { one: customer, many: customers }` renames them for people) |
 | Entity type and symbol | Part type (`entities`), with how it's drawn in the layout |
 | Entity state | Attribute (`attributes`, at most 8 per model, numbers or times) |
-| Model state | No global states; see [the gaps](#what-you-give-up) |
+| Model state | Variable (`variables`), set by `sets` and read by formulas and held queues |
 | Property, and a model property an experiment control refers to | A value in the model; **⚑ Make this a decision** turns it into a control people set on the Simulation page |
 | Facility view | The Modeling page's diagram |
 | Run setup and the experiment's warm-up and replications | `experiment: run_length, warmup, replications` |
@@ -155,9 +155,9 @@ The biggest difference is where parts wait:
 | Simio | SimuLancer |
 |---|---|
 | **Rate table** | `arrivals_per_hour` by time of day |
-| **Work schedule** and day patterns | Schedules (`shifts`, `days`): on or off, weekly. A schedule can't set a capacity value per period |
+| **Work schedule** and day patterns | Schedules (`shifts`, `days`): on or off, weekly; a server's or resource's `capacity` by time of day for values per period |
 | **Changeover matrix** | `changeover` per pair of part types |
-| **Data tables**, table row referencing | Not yet: values per part type go in the model (process time per type, routes by type). Reading inputs from files or databases is [#102](https://github.com/SimuLancer/simulancer/issues/102) |
+| **Data tables**, table row referencing | Values per part type go in the model (process time per type, routes by type). Columns of CSV files kept with the project feed distributions and arrival times ([Using observed data](../models.md#using-observed-data)); no table read or written during a run |
 | **Sequence tables** | Partly: `by_type` routing at each object |
 | **States**, **Events** (Fire, Wait) | Attributes (per part), variables (model states: `variables`), signals (`signals:` fires one; a queue's `hold: { signal: … }` waits for it) and holds on a condition (`hold: { until: "…" }`) |
 | **Processes** and add-on process triggers | None: logic is `sets` (on a source, server or sink), formulas, routing rules, signals and held queues ([#103](https://github.com/SimuLancer/simulancer/issues/103)) |

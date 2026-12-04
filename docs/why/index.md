@@ -4,7 +4,7 @@ Commercial discrete event simulation is dominated by a handful of tools: Rockwel
 
 This page lists them, theme by theme, with what SimuLancer does about each. Not every problem applies to every tool, but most apply to most of them. The table below shows where each tool stands on the facts that can be checked.
 
-For two of them there's a page of their own, with how each is sold, an estimate of what it costs a team, its weak points and what changes when you switch: [Switching from Arena](arena.md) and [Switching from Simio](simio.md).
+For three of them there's a page of their own, with how each is sold, an estimate of what it costs a team, its weak points and what changes when you switch: [Switching from Arena](arena.md), [Switching from Simio](simio.md) and [Switching from FlexSim](flexsim.md).
 
 ## The tools side by side
 
