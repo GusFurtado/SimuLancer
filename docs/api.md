@@ -361,7 +361,7 @@ Suggests a distribution for observed durations, as `simulancer fit` does; the Mo
 
 ### `POST /api/v1/select`
 
-One stage of selecting the best alternative of a finished comparison on one key result, with Kim and Nelson's procedure ([Finding the best combination](methods/comparisons.md#finding-the-best-combination-of-two-decisions)). It's stateless: the caller runs each stage as an ordinary comparison and passes what the first stage fixed.
+One stage of selecting the best alternative of a finished comparison on one key result, with Kim and Nelson's procedure ([Finding the best combination](methods/comparisons.md#finding-the-best-values)). It's stateless: the caller runs each stage as an ordinary comparison and passes what the first stage fixed.
 
 ```json
 { "comparison": "c1", "result": "Parts shipped per hour", "first": 30, "alternatives": 12,
