@@ -45,6 +45,7 @@ nav:
       - Switching from FlexSim: why/flexsim.md
       - Switching from Plant Simulation: why/plant-simulation.md
       - Switching from AnyLogic: why/anylogic.md
+      - Coming from SimPy: why/simpy.md
   - Getting started: getting-started.md
   - Tutorial: tutorial.md
   - Guide:
