@@ -4,7 +4,7 @@ Commercial discrete event simulation is dominated by a handful of tools: Rockwel
 
 This page lists them, theme by theme, with what SimuLancer does about each. Not every problem applies to every tool, but most apply to most of them. The table below shows where each tool stands on the facts that can be checked.
 
-For three of them there's a page of their own, with how each is sold, an estimate of what it costs a team, its weak points and what changes when you switch: [Switching from Arena](arena.md), [Switching from Simio](simio.md) and [Switching from FlexSim](flexsim.md).
+For four of them there's a page of their own, with how each is sold, an estimate of what it costs a team, its weak points and what changes when you switch: [Switching from Arena](arena.md), [Simio](simio.md), [FlexSim](flexsim.md) and [Plant Simulation](plant-simulation.md).
 
 ## The tools side by side
 
@@ -14,7 +14,7 @@ For three of them there's a page of their own, with how each is sold, an estimat
 | **Simio** | Proprietary | On request | Personal Edition: model size limited | Windows (on a Mac, inside a Windows VM) | Simio project files | Processes, C# for extensions |
 | **AnyLogic** | Proprietary | On request | PLE: 10 agent types, 5 hours of model time, 50,000 agents; learning only | Windows, macOS (Linux not guaranteed) | XML (`.alp`, or `.alpx` split into files); Git add-on, not in PLE | Java |
 | **FlexSim** | Proprietary (Autodesk) | On request | Express: 30 objects, 35 Process Flow activities | Windows 64-bit | `.fsm`; XML (`.fsx`) optional | FlexScript |
-| **Plant Simulation** | Proprietary (Siemens) | On request | Student: 80 objects, no commercial use | Windows | `.spp` | SimTalk; Python through COM |
+| **Plant Simulation** | Proprietary (Siemens) | Published for Plant Simulation X: US$ 5,279 to 26,328 a year per user, by model size | Student: 80 objects, no commercial use | Windows | `.spp` | SimTalk; Python through COM |
 | **ExtendSim** | Proprietary | Published | Student package (paid), trial | Windows (on a Mac, through Parallels or Boot Camp) | ExtendSim model files | ModL |
 | **JaamSim** | Open source (Apache-2.0) | Free | The full program | Windows, macOS, Linux (Java) | Text (`.cfg`) | Expressions; new objects in Java |
 | **SimPy** | Open source (MIT) | Free | The full library | Wherever Python runs | Python code | Python |
