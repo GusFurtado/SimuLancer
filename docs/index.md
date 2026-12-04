@@ -36,7 +36,7 @@ it runs on a laptop, a CI job or a shared server for the whole team.
 
 ## Where to go next
 
-- [Why open source](why/index.md): what's wrong with commercial simulation tools, how SimuLancer answers each problem, and a comparison table; and, tool by tool, what [Arena](why/arena.md), [Simio](why/simio.md), [FlexSim](why/flexsim.md) and [Plant Simulation](why/plant-simulation.md) cost and what changes when you switch.
+- [Why open source](why/index.md): what's wrong with commercial simulation tools, how SimuLancer answers each problem, and a comparison table; and, tool by tool, what [Arena](why/arena.md), [Simio](why/simio.md), [FlexSim](why/flexsim.md), [Plant Simulation](why/plant-simulation.md) and [AnyLogic](why/anylogic.md) cost and what changes when you switch.
 - [Getting started](getting-started.md): download it, run an example, open the web app.
 - [Tutorial](tutorial.md): build a model from scratch on the Modeling page and compare a scenario.
 - [Model files](models.md): the YAML format, object by object.
