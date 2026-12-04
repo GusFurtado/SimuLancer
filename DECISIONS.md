@@ -984,6 +984,22 @@ Also fixed while drawing them: conveyor labels go on the longest segment, beside
 - **Brand color, kept to a few places:** a `--brand` token (`#C62828`) colors "Lancer" in the wordmark and a thin line along the top of the Modeling and Simulation bars. Controls stay blue and the state colors are unchanged, since red already means errors and orange a blocked server. Superseded by the class themes (2026-11-25): the accent now follows the theme, while `--brand` keeps the wordmark crimson.
 - **Wordmark:** "SimuLancer" in Montserrat Bold (with the font's kerning), outlined to SVG so the pages load no font: "Simu" in the text color, "Lancer" in the brand color.
 
+## Finding the best values of several decisions (2026-12-03, issue #159, first part)
+
+- **The user's scope for a first version:** a local search on the Simulation page, for one key result with a direction. These stay in #159 for later: an objective with constraints (the least cost with throughput at least a target), a CLI command, a Python call, and starting from the V-graph's rules.
+- **One form, *Find the best values…*,** replaces *Find the best combination of two…*: tick the decisions, pick the result and the difference that matters.
+  - **One or two decisions:** every combination, thinned to 13, with KN as before (#99). A single decision now works too.
+  - **Three to six:** a local search.
+  - **More than six,** or more than 11 values one step away, is refused with a hint.
+- **The search:**
+  - It starts from the current values.
+  - Each step compares where it is with the values one step away: the next value up and down of each number in its range (the same grid as *Try every value*), and every other option of a choice. It picks the best with the same staged KN.
+  - It moves only if the best gains at least the difference that matters over where it is, comparing their first-stage means (same replications, common random numbers). KN separates smaller differences, and on a monotone result (a bigger buffer is always a little better) the walk otherwise crept to the bound one step at a time.
+  - It stops when it stays, or after 10 steps, and says which.
+  - The current setup runs in every comparison anyway. When the search has moved, it's a candidate only if it's one step away.
+- **Stateless, like the rest:** the page drives it with the existing `POST /api/v1/comparisons` and `POST /api/v1/select`. No new endpoint.
+- **What the card says:** the values to change (and those to keep), that it's the best nearby with KN's 95% at each step, which a farther combination could still beat, and the path, showing only what changed at each step.
+
 ## The V-graph of a line (2026-12-03, issue #158)
 
 The idea comes from `siamese-optimizer`, the project's predecessor: plot a line's machines in order by rate, the bottleneck at the tip of the V, the machines on either side faster the farther they are, and the buffers as the gaps. See `docs/methods/v-graph.md`.

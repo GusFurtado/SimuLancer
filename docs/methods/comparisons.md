@@ -56,14 +56,32 @@ Bonferroni is conservative: with many alternatives, the intervals get wide, and 
 
 The **Try every value** link next to a decision builds this kind of comparison in one click: every option of a choice, or every value of a number from its minimum to its maximum (whole numbers when the limits are, or five evenly spaced values), up to 12.
 
-## Finding the best combination of two decisions
+## Finding the best values
 
-**Find the best combination of two…**, under the decisions, tries every combination of two decisions' values (a full factorial, thinned evenly to at most 13 combinations with the current one) and finds the best on one key result. It doesn't stop at one round of replications. It uses **Kim and Nelson's procedure** (KN, 2001), which adds replications only where they're needed:
+**Find the best values…**, under the decisions, finds the values of one or more decisions that give the best value of one key result. You tick the decisions.
+
+### One or two decisions: every combination
+
+With one or two decisions it tries every combination of their values (a full factorial, thinned evenly to at most 13 combinations with the current one) and finds the best. It doesn't stop at one round of replications. It uses **Kim and Nelson's procedure** (KN, 2001), which adds replications only where they're needed:
 
 1. Every combination runs the model's replications (*n₀*), on common random numbers.
 2. From those, the variance of each pair's difference sets how far apart their means must be before the worse is dropped. The gap narrows as replications are added, and it's wider with more combinations and a smaller difference that matters.
 3. Combinations still in the running get twice the replications, the others none, and step 2 repeats. It stops when one is left, or when every pair has had all the replications it could need: then the best mean wins.
 
 The page asks for the **smallest difference that matters**, as a percentage of the best mean at the first stage (2% by default). If one combination is better than every other by at least that much, KN finds it with at least 95% probability. If several are closer than that, it returns one of them, which is as good as the best for practical purposes. A stage checks only at its end, which can drop combinations later than KN would, never sooner, so the guarantee holds. Each stage is an ordinary comparison, and the last one is shown with its ranking.
+
+### Three to six decisions: a search
+
+Every combination of more decisions is too many to run (three decisions with ten values each make a thousand), so the page searches instead:
+
+1. It starts from the current values.
+2. Each step tries the values **one step away**: for each decision, the next value up and the next value down in its range (every other option of a choice), with the others as they are. That's at most 11 alternatives besides where it is, all run on common random numbers.
+3. KN, as above, picks the best of them and of where it is.
+4. The search moves there if the gain is at least the smallest difference that matters. Otherwise it stays, and stops. KN can separate differences smaller than that, and walking on them would only spend replications.
+5. It stops when it stays, or after 10 steps, and lists the path it took.
+
+![The search's result on the conveyor line: two decisions changed in two steps, then it stays](../images/find-best-values.webp){ .shot }
+
+The result is the **best nearby**: a combination none of whose neighbours is better by the difference that matters, with KN's 95% guarantee at each step. A combination farther away could still be better, as with any local search. Two decisions that only help together (each worse alone) won't be found from the current values.
 
 Kim, S.-H. and Nelson, B. L. (2001), *A fully sequential procedure for indifference-zone selection in simulation*, ACM TOMACS 11(3), 251–273.

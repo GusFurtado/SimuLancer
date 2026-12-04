@@ -42,6 +42,6 @@ Once that version is published, the Simulation page lists the decisions with the
 
 **Try every value**, next to each decision, compares every option (or every value in its range, up to 12) with the current setup at once, without saving scenarios, and says which does best on each result. See [Choosing the best of several](methods/comparisons.md#choosing-the-best-of-several).
 
-**Find the best combination of two…** tries every combination of two decisions and finds the best on one key result, adding replications in stages only to the combinations still in the running, until it's 95% sure. See [Finding the best combination of two decisions](methods/comparisons.md#finding-the-best-combination-of-two-decisions).
+**Find the best values…** finds the values of the decisions you tick that give the best value of one key result. With one or two decisions it tries every combination, adding replications in stages only to the ones still in the running, until it's 95% sure. With three to six, it searches from the current values, one step of one decision at a time. See [Finding the best values](methods/comparisons.md#finding-the-best-values).
 
 A scenario made on the Simulation page is stored as its choices (decision → option or number) and the version it was made on, so it never changes under its user. Scripts can create and compare them through the [HTTP API](api.md).

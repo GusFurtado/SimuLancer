@@ -541,3 +541,7 @@
   /* Another tool's term for a component or definition (the theme picker's "Also show the terms of"). */
   .component .term { display: block; font-size: 11.5px; color: var(--muted); font-style: italic; margin-top: 1px; }
   .theme-pop__dot { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ring); }
+  /* /simulation: "Find the best values" (issues #99, #159). */
+  .finding-decisions { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 4px 0 10px; }
+  .finding-decisions label.check { margin: 0; }
+  ol.search-path { margin: 6px 0 8px; padding-left: 20px; font-size: 13px; }
