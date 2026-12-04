@@ -80,6 +80,8 @@ Every combination of more decisions is too many to run (three decisions with ten
 4. The search moves there if the gain is at least the smallest difference that matters. Otherwise it stays, and stops. KN can separate differences smaller than that, and walking on them would only spend replications.
 5. It stops when it stays, or after 10 steps, and lists the path it took.
 
+![The search's result on the conveyor line: two decisions changed in two steps, then it stays](../images/find-best-values.webp){ .shot }
+
 The result is the **best nearby**: a combination none of whose neighbours is better by the difference that matters, with KN's 95% guarantee at each step. A combination farther away could still be better, as with any local search. Two decisions that only help together (each worse alone) won't be found from the current values.
 
 Kim, S.-H. and Nelson, B. L. (2001), *A fully sequential procedure for indifference-zone selection in simulation*, ACM TOMACS 11(3), 251–273.
