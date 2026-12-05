@@ -453,7 +453,7 @@ function boundsOf(layout, graph) {
 function pageProject() {
   const id = new URLSearchParams(location.search).get("project");
   if (!id) { location.replace("./"); return null; }
-  for (const page of ["modeling", "simulation"]) {
+  for (const page of ["modeling", "simulation", "documentation"]) {
     const link = document.getElementById(`to-${page}`);
     link.href = `${page}?project=${encodeURIComponent(id)}`;
     link.replaceChildren(icon(page), PAGES[page]);
@@ -463,14 +463,17 @@ function pageProject() {
   return id;
 }
 
-/** The two ways into a project: their names and small line icons. */
-const PAGES = { modeling: "Modeling", simulation: "Simulation" };
+/** The ways into a project: their names and small line icons. */
+const PAGES = { modeling: "Modeling", simulation: "Simulation", documentation: "Documentation" };
 
 function icon(page) {
   const shapes = page === "modeling"
     // Modeling: three connected nodes, a flow drawn as a graph.
     ? [["circle", { cx: 5, cy: 6, r: 2.5 }], ["circle", { cx: 5, cy: 18, r: 2.5 }], ["circle", { cx: 19, cy: 12, r: 2.5 }],
        ["path", { d: "M7.5 6.5 16.6 11.2M7.5 17.5 16.6 12.8" }]]
+    : page === "documentation"
+    // Documentation: a page with lines of text.
+    ? [["path", { d: "M6 3h9l4 4v14H6z" }], ["path", { d: "M15 3v4h4M9 11h7M9 15h7M9 19h4" }]]
     // Simulation: a play button trailed by moving parts.
     : [["path", { d: "M10 5.5 20 12 10 18.5Z" }], ["circle", { class: "dot", cx: 2.5, cy: 12, r: 1.2 }], ["circle", { class: "dot", cx: 6, cy: 12, r: 1.5 }]];
   return svg("svg", { class: "icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, ...shapes.map(([tag, attrs]) => svg(tag, attrs)));

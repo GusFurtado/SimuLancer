@@ -91,5 +91,5 @@ A second packer doesn't ship more boxes, because the line can only ship what arr
 
 - Open a template, such as the bank branch or the warehouse, to see shifts, resources, vehicles and part types at work.
 - Read [Model files](models.md) for everything a model can say. The Modeling page writes the same YAML, and **model.yaml** next to each run's report is the exact file that ran.
-- On the *Documentation* tab, write down what the model can't say for itself: assumptions, business rules, where the data comes from.
+- On the project's *Documentation* page (the third link on the projects page, and in the top bar), write down what the model can't say for itself: assumptions, business rules, where the data comes from. The people who decide read it there too.
 - Read about the [methods](methods/replications.md) behind the numbers.
