@@ -1,6 +1,6 @@
 "use strict";
 // The landing page (/): the projects, each opened on the Modeling page
-// (/modeling, edit the model) or the Simulation page (/simulation, run
+// (/modeling, edit the model), the Documentation page (/documentation) or the Simulation page (/simulation, run
 // its scenarios); new projects, blank or from a template (searchable by
 // name and tags) or a copy; renaming, archiving, restoring and deleting
 // them. Shared code: common.js.
@@ -74,7 +74,9 @@ function projectCard(p) {
       state.decider ? null : el("a", { class: "button", href: `modeling?project=${enc(p.id)}` }, icon("modeling"), PAGES.modeling),
       p.published
         ? el("a", { class: "button primary", href: `simulation?project=${enc(p.id)}` }, icon("simulation"), PAGES.simulation)
-        : el("span", { class: "hint", style: "margin: 0" }, "Publish a version to simulate scenarios.")));
+        : el("span", { class: "hint", style: "margin: 0" }, "Publish a version to simulate scenarios.")),
+    // The model's assumptions, for whoever builds it and whoever decides with it (#169).
+    el("a", { class: "doc-link", href: `documentation?project=${enc(p.id)}` }, icon("documentation"), "Read the documentation"));
 }
 
 // A click anywhere else closes the ⋯ menu.

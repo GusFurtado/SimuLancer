@@ -307,6 +307,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/", get(page("index.html")))
         .route("/modeling", get(page("modeling.html")))
         .route("/simulation", get(page("simulation.html")))
+        .route("/documentation", get(page("documentation.html")))
         .route("/common.css", get(asset("common.css")))
         .route("/art.js", get(asset("art.js")))
         .route("/common.js", get(asset("common.js")))
@@ -314,6 +315,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/index.js", get(asset("index.js")))
         .route("/modeling.js", get(asset("modeling.js")))
         .route("/simulation.js", get(asset("simulation.js")))
+        .route("/documentation.js", get(asset("documentation.js")))
         .route("/favicon-32.png", get(asset("favicon-32.png")))
         .route("/favicon.ico", get(asset("favicon-32.png")))
         .route("/icon-180.png", get(asset("icon-180.png")))
@@ -424,6 +426,11 @@ const WEB: &[(&str, &str, &[u8])] = &[
         include_bytes!("web/simulation.html"),
     ),
     (
+        "documentation.html",
+        "text/html; charset=utf-8",
+        include_bytes!("web/documentation.html"),
+    ),
+    (
         "common.css",
         "text/css; charset=utf-8",
         include_bytes!("web/common.css"),
@@ -457,6 +464,11 @@ const WEB: &[(&str, &str, &[u8])] = &[
         "simulation.js",
         "text/javascript; charset=utf-8",
         include_bytes!("web/simulation.js"),
+    ),
+    (
+        "documentation.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("web/documentation.js"),
     ),
     (
         "favicon-32.png",

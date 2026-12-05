@@ -548,3 +548,7 @@
   /* /modeling: a run's report, opened from Recent runs (#168). */
   .close-run { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
   .close-run svg.icon { width: 14px; height: 14px; margin: 0; }
+  /* The projects page: the third door, to a project's documentation (#169). */
+  .door .doc-link { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin-top: 12px; font-size: 13px; color: var(--ink-2); text-decoration: none; }
+  .door .doc-link:hover { color: var(--accent); text-decoration: underline; }
+  .door .doc-link svg.icon { width: 16px; height: 16px; margin: 0; }

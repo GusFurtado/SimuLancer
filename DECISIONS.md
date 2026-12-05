@@ -724,11 +724,11 @@ Edits on the Modeling page live in the browser until Save version, so leaving th
 A model says what happens, not why. Saving from the Modeling page rewrites the model file and drops its comments, so assumptions and business rules need a place of their own.
 
 - **`README.md` in the project's repository,** in Markdown. Plain text that diffs well, and renders on its own if the repository is ever pushed to GitHub or GitLab. Optional: a blank project has none.
-- **A Documentation tab on the Modeling page,** next to Model and Decisions. It shows the README rendered, with an Edit (pencil) button; empty, it suggests what to write (the question, modeling assumptions, business rules, data, what's left out). Editing puts a text box beside a live preview.
-- **Saved like any other edit:** the text is a pending change (`documentation` in `check` and `save`), so it goes into the next version with its message, and each version keeps the documentation of the model it describes. Saving an empty text removes the file.
+- **A Documentation tab on the Modeling page,** next to Model and Decisions. It shows the README rendered, with an Edit (pencil) button; empty, it suggests what to write (the question, modeling assumptions, business rules, data, what's left out). Editing puts a text box beside a live preview. **Since 2026-12-04 (#169) a page of its own,** `/documentation`, a third door on the projects page and in the top bar: it opens on the published version, so the people who decide read the assumptions behind what the Simulation page runs, and engineers edit the working copy there.
+- **Saved like any other edit:** the text is a pending change (`documentation` in `check` and `save`), so it goes into the next version with its message, and each version keeps the documentation of the model it describes. Saving an empty text removes the file. Since #169 the Documentation page saves it alone, as a version with only the documentation changed; Modeling's *Save version* no longer carries it.
 - **Rendered on the server** with `pulldown-cmark` (tables, strikethrough, task lists), so every client shows the same thing and the pages load no Markdown library. The documentation is shared with everyone who opens the project, so the output is made safe: HTML written in the Markdown is shown as text, links go only to `http`, `https`, `mailto` or within the page, and images become links (the pages load nothing they don't ship). Links open in a new tab.
 - **Templates come with one** (`examples/projects/<id>.md`) explaining their assumptions, data and what they leave out. Copying a project copies its README.
-- **Not done (on purpose, for now):** showing the documentation on the Simulation page, and notes on individual objects.
+- **Not done (on purpose, for now):** notes on individual objects. (Showing it to the people who decide is done by #169's page, not on the Simulation page, which stays about decisions and results.)
 
 ## Paced lines (implemented 2026-10-21, issue #33)
 
@@ -1081,7 +1081,8 @@ The user's concern: the pages could fill up as features are added one by one, th
 
 - **The regions:**
   - **Activity bar and left panel** (Modeling): lists of what the model has: *Components*, *Definitions*, *Decisions*, *Recent runs*.
-  - **The tabs in the middle** (Modeling): the model itself: *Model* (the diagram), *Data*, *Documentation*. A run's report opens in the middle from *Recent runs* (#168).
+  - **The tabs in the middle** (Modeling): the model itself: *Model* (the diagram) and *Data*. A run's report opens in the middle from *Recent runs* (#168).
+  - **The Documentation page** (2026-12-04, #169): a project's README, a third door beside Modeling and Simulation. It's a page and not a tab because it isn't modeling, and the people who decide, who never open Modeling, should read it. Opens on the published version; engineers edit the working copy, and saving makes a version of its own. The **?** link in the top bars is now called *Help*, so it isn't mistaken for it.
   - **The panel on the right** (Modeling): the properties of what's selected: an object, a connection, a definition or a decision.
   - **The diagram's own buttons:** actions on what's drawn (Delete, Undo, Redo).
   - **The report:** every result.
