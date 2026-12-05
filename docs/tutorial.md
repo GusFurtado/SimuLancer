@@ -53,7 +53,7 @@ Finally, click *packer* and set its **Process time** to *Exponential* with a mea
 
 Write what changed in the box next to **Save version** ("Packer after the machine") and click it. Each version is a git commit in the project's own repository, listed under *Versions*. You never need to know git.
 
-Click **▶ Run**. The run takes a second or two, then the *Results* tab opens with the report:
+Click **▶ Run**. The run takes a second or two, then its report opens in place of the diagram, and *Recent runs*, in the bar on the left, shows the run selected. **Back to the model** (or Esc) closes it, and any run in *Recent runs* opens it again:
 
 ![The report: headline results with confidence intervals](images/tutorial/report.webp){ .shot }
 
