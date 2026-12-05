@@ -772,6 +772,7 @@ const DEFINITIONS = [
   ["lines", () => "Paced lines", tree => Object.keys(tree.lines || {}), linesPanel],
   ["schedules", () => "Schedules", tree => Object.keys(tree.schedules || {}), schedulesPanel],
   ["measures", () => "Measures", tree => measuresOf(tree), measuresPanel],
+  ["distributions", () => "Distributions", tree => distributionsOf(tree), distributionsPanel],
   ["data", () => "Data files", () => state.data.map(f => f.name), dataPanel],
   ["experiment", () => "Experiment", tree => [experimentSummary(tree)], experimentPanel],
 ];
@@ -1307,24 +1308,38 @@ function formatDistribution(kind, values) {
 /** A time distribution: pick the kind, fill in its parameters. Anything the
  *  picker can't show stays a plain text field. */
 function distField(label, path) {
-  const value = getAt(currentTree(), path);
-  const parsed = parseDistribution(value);
+  const tree = currentTree();
+  const value = getAt(tree, path);
+  // The model's named distributions (#171), offered everywhere but in their own definitions.
+  const names = path.startsWith("distributions.") ? [] : distributionsOf(tree);
+  const parsed = names.length && isDistributionName(value) ? { kind: "named", values: [value.trim()] } : parseDistribution(value);
   if (!parsed) return field(label, path);
   const error = errorFor(path);
   const id = `f-${path.replace(/\W/g, "-")}`;
-  const d = DISTRIBUTIONS[parsed.kind];
+  const d = parsed.kind === "named" ? { params: [], byName: true } : DISTRIBUTIONS[parsed.kind];
+  const options = [...Object.entries(DISTRIBUTIONS).map(([k, x]) => [k, x.label]), ...(names.length ? [["named", "One of the model's distributions"]] : [])];
   const kind = el("select", {
     id: `${id}-kind`, "aria-label": `${label}: distribution`,
     onchange: e => {
+      if (e.target.value === "named") return setChange(path, names[0]);
+      if (parsed.kind === "named") {
+        // Start from the named distribution's own definition when it has this kind.
+        const own = parseDistribution(tree.distributions?.[parsed.values[0]]);
+        if (own && own.kind === e.target.value) return setChange(path, tree.distributions[parsed.values[0]]);
+      }
       if (e.target.value === "file") return setChange(path, formatFileDistribution(newFileArgs("empirical")));
       const next = DISTRIBUTIONS[e.target.value];
       // Keep what carries over (by position), fill the rest with examples.
-      const carry = !next.list && !d.list;
+      const carry = !next.list && !d.list && parsed.kind !== "named";
       const values = next.params.map(([, , example], i) => carry && parsed.values[i] && !(next.params[i][0] === "shape") ? parsed.values[i] : example);
       setChange(path, formatDistribution(e.target.value, values));
     },
-  }, Object.entries(DISTRIBUTIONS).map(([k, x]) => el("option", { value: k, selected: k === parsed.kind }, x.label)));
-  const inputs = d.file ? [dataFileControls(id, parsed.file, args => setChange(path, formatFileDistribution(args)), true)] : d.params.map(([name, text], i) => el("label", { class: "param" }, text,
+  }, options.map(([k, text]) => el("option", { value: k, selected: k === parsed.kind }, text)));
+  const namedPicker = () => el("label", { class: "param" }, "Distribution",
+    el("select", { id: `${id}-name`, onchange: e => setChange(path, e.target.value) },
+      ...(names.includes(parsed.values[0]) ? [] : [el("option", { value: parsed.values[0], selected: true }, `${parsed.values[0]} (not defined)`)]),
+      ...names.map(n => el("option", { value: n, selected: n === parsed.values[0] || null }, `${n}: ${tree.distributions[n]}`))));
+  const inputs = parsed.kind === "named" ? [namedPicker()] : d.file ? [dataFileControls(id, parsed.file, args => setChange(path, formatFileDistribution(args)), true)] : d.params.map(([name, text], i) => el("label", { class: "param" }, text,
     el("input", {
       id: `${id}-${name}`, value: parsed.values[i],
       onchange: e => {
@@ -1339,7 +1354,7 @@ function distField(label, path) {
     kind,
     el("div", { class: "params" }, ...inputs),
     el("div", { class: "hint", style: "margin: 2px 0 0" }, el("code", { id }, value)),
-    d.file ? null : el("button", { class: "expose", id: `${id}-fit`, onclick: () => pickDataFile(label, path), title: "Pick a CSV file with observed durations: SimuLancer suggests the distributions that fit them" }, "Fit from data…"),
+    d.file || d.byName ? null : el("button", { class: "expose", id: `${id}-fit`, onclick: () => pickDataFile(label, path), title: "Pick a CSV file with observed durations: SimuLancer suggests the distributions that fit them" }, "Fit from data…"),
     error ? el("div", { class: "message" }, error.message) : null);
 }
 
@@ -2448,6 +2463,76 @@ function attributesPanel(tree) {
 const variablesOf = tree => Object.keys(tree.variables || {});
 
 /** Numbers the whole model shares (`variables:`): counters and flags. */
+// --- named distributions (#171) ------------------------------------------------------------
+
+/** Fields whose value is a time distribution: a named one can stand in for it. */
+const DISTRIBUTION_KEYS = ["process_time", "interarrival", "uptime", "downtime", "changeover", "lead_time", "load_time", "unload_time", "patience"];
+const distributionsOf = tree => Object.keys(tree.distributions || {});
+/** A name as the model writes names; a distribution written out has parentheses or a number. */
+const isDistributionName = text => typeof text === "string" && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(text.trim());
+
+/** Where each named distribution is used: name -> paths ("servers.lathe.process_time"). */
+function distributionUsers(tree) {
+  const names = new Set(distributionsOf(tree));
+  const users = {};
+  (function walk(value, path, under) {
+    if (typeof value === "string") {
+      if (under && names.has(value.trim())) (users[value.trim()] ||= []).push(path);
+    } else if (value && typeof value === "object") {
+      for (const [k, v] of Object.entries(value)) {
+        if (!path && k === "distributions") continue;
+        walk(v, path ? `${path}.${k}` : k, under || DISTRIBUTION_KEYS.includes(k));
+      }
+    }
+  })(tree, "", false);
+  return users;
+}
+
+/** "servers.lathe.failures.0.uptime" -> "lathe: failures: uptime". */
+const whereUsed = path => path.split(".").slice(1).filter(s => !/^\d+$/.test(s)).join(": ").replaceAll("_", " ");
+
+function distributionsPanel(tree) {
+  const users = distributionUsers(tree);
+  return el("div", { class: "group", id: "distributions" },
+    el("div", { class: "group-title" }, "Distributions"),
+    el("p", { class: "hint", style: "margin: 0 0 8px" }, "Time distributions with a name, defined once and used by several objects: change one here and every object that uses it changes. Each object still draws its own random numbers. In a time field, pick “One of the model's distributions”."),
+    ...distributionsOf(tree).map(name => {
+      const used = users[name] || [];
+      return el("div", { class: "resource", "data-distribution": name },
+        el("div", { class: "row", style: "align-items: center" },
+          el("input", { value: name, "aria-label": `distribution ${name}`, "data-distribution-name": name, onchange: e => renameDistribution(name, e.target.value.trim()) }),
+          el("button", { style: "flex: 0", disabled: used.length ? true : null, onclick: () => deleteDistribution(name),
+            title: used.length ? "Objects use it: change them first" : `Remove ${name}` }, "Remove")),
+        distField("Distribution", `distributions.${name}`),
+        el("p", { class: "hint", style: "margin: 2px 0 0" }, used.length ? `Used by ${used.map(whereUsed).join(", ")}.` : "Not used yet."));
+    }),
+    el("button", { id: "add-distribution", onclick: () => setChange(`distributions.${freeDistributionName(tree)}`, "exponential(1 min)") }, "+ Distribution"));
+}
+
+function freeDistributionName(tree) {
+  for (let i = 1; ; i++) if (!distributionsOf(tree).includes(`distribution_${i}`)) return `distribution_${i}`;
+}
+
+/** Renames a named distribution, and every field that uses it. */
+function renameDistribution(oldName, newName) {
+  const tree = currentTree();
+  if (newName === oldName) return;
+  if (!isDistributionName(newName) || distributionsOf(tree).includes(newName)) {
+    state.message = { kind: "error", text: `“${newName}” can't be used: a distribution's name uses letters, digits, _ and -, starts with a letter or _, and must be unique.` };
+    return renderEditor();
+  }
+  const used = distributionUsers(tree)[oldName] || [];
+  batch(() => {
+    setChange("distributions", Object.fromEntries(Object.entries(tree.distributions).map(([k, v]) => [k === oldName ? newName : k, v])));
+    for (const path of used) setChange(path, newName);
+    renameInDraft(`distributions.${oldName}`, `distributions.${newName}`);
+  });
+}
+
+function deleteDistribution(name) {
+  setChange(distributionsOf(currentTree()).length > 1 ? `distributions.${name}` : "distributions", null);
+}
+
 function variablesPanel(tree) {
   const names = variablesOf(tree);
   return el("div", { class: "group", id: "variables" },

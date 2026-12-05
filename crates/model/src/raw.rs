@@ -25,6 +25,10 @@ pub struct RawModel {
     /// Numbers the whole model shares: name -> starting value.
     #[serde(default)]
     pub variables: OrderedMap<Spanned<Scalar>>,
+    /// Time distributions with a name, used by objects in place of one
+    /// written out: name -> distribution.
+    #[serde(default)]
+    pub distributions: OrderedMap<Spanned<Scalar>>,
     #[serde(default)]
     pub sources: OrderedMap<RawSource>,
     #[serde(default)]

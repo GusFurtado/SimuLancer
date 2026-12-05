@@ -140,7 +140,7 @@ Most of what an Arena modeler knows carries over: entities flow through a networ
 | **Hold** (wait for signal, scan for condition) | A queue's `hold: { signal: … }` or `hold: { until: "…" }` | The condition reads variables; see [Holding parts](../models.md#holding-parts-hold) |
 | **Signal** | `signals:` on a source, server or sink | Sent for each part; `releases` on the hold is Signal's limit |
 | Match, Search, Pickup, Dropoff | Not yet | Some cases fit an assembly (Match) or a resource carried by parts, as in the [Kanban line template](../guides/templates.md) |
-| Expression, Variable | Formulas on attributes and variables | |
+| Expression, Variable | Named distributions (`distributions:`) for an Expression that's a distribution several modules share; formulas on attributes and variables | |
 | ReadWrite | Partly | A model reads columns of CSV files kept with the project (`empirical(file: ...)`, `discrete(file: ...)`, `arrival_times`); it doesn't write files during a run, and results come out as files after it |
 
 ### Results
