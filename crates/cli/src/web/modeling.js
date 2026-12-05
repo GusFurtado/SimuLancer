@@ -13,7 +13,7 @@ const state = {
   changes: {},       // unsaved changes: path -> value
   errors: [],        // from POST /check
   selected: null,    // { section, name } of an object or connection, or { definition }
-  tab: "model",      // "model" | "data", or "results": a run's report, opened from Recent runs
+  tab: "model",      // "model", or "results": a run's report, opened from History
   draft: null,       // project.yaml's { decisions, results } with unsaved edits
   exposed: null,     // the draft as checked: { decisions, results, decision_problems }
   offer: null,       // the "offer as an option" form: { decision, newLabel, optionLabel, currentLabel }
@@ -199,7 +199,7 @@ async function openProject(id, keepMessage = false) {
     errors: (data.errors || []).map(e => ({ change: null, message: `${e.file}${e.line ? ":" + e.line : ""}: ${e.message}` })),
     // Opening the page shows the experiment; saving or publishing keeps what was open.
     selected: keepMessage ? state.selected : { ...EXPERIMENT },
-    tab: keepMessage && state.tab === "data" ? state.tab : "model",
+    tab: "model",
     message: keepMessage ? state.message : null,
     saveMessage: "",
     draft: savedDraft(data),
@@ -300,10 +300,6 @@ function render() {
       results ? el("button", { id: "close-run", class: "close-run", onclick: closeRun, title: "Close the report and go back to the model (Esc)" },
         svg("svg", { class: "icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M6 6l12 12M18 6 6 18" })), "Back to the model") : null,
     ),
-    el("div", { class: "tabs" },
-      el("button", { class: state.tab === "model" ? "current" : null, onclick: () => { state.tab = "model"; render(); } }, "Model"),
-      el("button", { id: "tab-data", class: state.tab === "data" ? "current" : null, onclick: () => { state.tab = "data"; render(); } }, "Data"),
-      ),
     el("div", { id: "content" }));
   if (results) {
     renderProperties();
@@ -318,12 +314,11 @@ function renderEditor() {
   // Before the diagram: the panel may fall back to the experiment when the selection is gone.
   renderProperties();
   const content = document.getElementById("content");
-  if (!content || !["model", "data"].includes(state.tab)) return;
+  if (!content || state.tab !== "model") return;
   if (!state.baseTree) {
     content.replaceChildren(statusBox());
     return;
   }
-  if (state.tab === "data") return renderData(content);
   const tree = currentTree();
   const general = state.errors.filter(e => !e.change);
   content.replaceChildren(...[
@@ -336,8 +331,7 @@ function renderEditor() {
             ? (state.connect.from ? say(`Now click where parts go from ${state.connect.from}.`) : say("Click the object parts come from."))
             : state.panelClosed
               ? "Double-click an object, conveyor or queue to edit it (the properties panel is hidden), and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left."
-              : "Click an object, conveyor or queue to edit it, and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left.")),
-        versionsCard()),
+              : "Click an object, conveyor or queue to edit it, and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left."))),
   ].filter(Boolean));
 }
 
@@ -359,7 +353,7 @@ function renderProperties() {
     el("div", { class: "panel" }, panel(currentTree())));
 }
 
-/** Save, publish, run: the same on the Model and Data tabs. */
+/** Save, publish, run, above the diagram. */
 function actionsBar() {
   const modelChanges = Object.keys(state.changes).length;
   const changed = unsaved();
@@ -392,15 +386,15 @@ function actionsBar() {
     el("span", { class: "hint", id: "pending", style: "margin: 0" }, describe()));
 }
 
-function versionsCard() {
-  const history = state.detail.history || [];
-  return el("div", { class: "card versions" },
-    el("h3", { style: "margin: 0 0 8px; font-size: 15px" }, "Versions"),
-    el("p", { class: "hint", style: "margin: 0 0 8px" },
-      "Saving keeps a version of the model; publishing makes the last saved version available on the Simulation page."),
-    history.slice(0, 12).map(c => el("div", { class: "item" },
+/** The saved versions, in History (the bar on the left), newest first. */
+function versionsList() {
+  const history = state.detail?.history || [];
+  return [
+    ...history.slice(0, 12).map(c => el("div", { class: "item" },
       c.message, " ", c.published ? el("span", { class: "pill" }, `published ${c.published}`) : null,
-      el("span", { class: "sub" }, `${new Date(c.date).toLocaleString()} · ${c.short}`))));
+      el("span", { class: "sub" }, `${new Date(c.date).toLocaleString()} · ${c.short}`))),
+    el("p", { class: "hint" }, "Saving keeps a version of the model; publishing makes the last saved version available on the Simulation page."),
+  ];
 }
 
 function statusBox(general = []) {
@@ -711,7 +705,7 @@ function openPanelOnDoubleClick(e) {
   if (e.detail >= 2 && state.panelClosed) setPanel(true, false);
 }
 
-// --- side panels: components, definitions, decisions and recent runs --------------------------
+// --- side panels: components, definitions, decisions and history ------------------------------
 
 /** The open panel ("components", "definitions", "decisions", "runs" or null), remembered in this browser. At first,
  *  Components on a wide screen; none on a phone, where the panel covers the diagram. */
@@ -750,6 +744,7 @@ function renderSide() {
     b.setAttribute("aria-expanded", String(b.dataset.side === state.side));
   }
   document.getElementById("side-runs").hidden = state.side !== "runs";
+  document.getElementById("versions").replaceChildren(...versionsList());
   const panel = document.getElementById("side-components");
   panel.hidden = state.side !== "components";
   panel.replaceChildren(...componentsPanel());
@@ -777,6 +772,7 @@ const DEFINITIONS = [
   ["lines", () => "Paced lines", tree => Object.keys(tree.lines || {}), linesPanel],
   ["schedules", () => "Schedules", tree => Object.keys(tree.schedules || {}), schedulesPanel],
   ["measures", () => "Measures", tree => measuresOf(tree), measuresPanel],
+  ["data", () => "Data files", () => state.data.map(f => f.name), dataPanel],
   ["experiment", () => "Experiment", tree => [experimentSummary(tree)], experimentPanel],
 ];
 
@@ -1485,7 +1481,7 @@ function dataFileControls(id, args, onchange, withDraw = false) {
     select("column", "Column", columnOptions, args.column),
     select("unit", "The values are in", FIT_UNITS.map(([u, words]) => [u, words]), args.unit),
     withDraw ? select("draw", "Draw", [["empirical", "Between values"], ["discrete", "Only these values"]], args.draw) : null,
-    files.length ? null : el("p", { class: "hint" }, "Add the file on the Data tab first."));
+    files.length ? null : el("p", { class: "hint" }, "Add the file under Definitions, in Data files, first."));
 }
 
 /** Where the model reads each data file: path -> ["desk: process time", ...]. */
@@ -1508,15 +1504,16 @@ function dataUsers(tree) {
   return users;
 }
 
-function renderData(content) {
-  const users = dataUsers(currentTree());
+/** The project's data files, in the properties panel (Definitions › Data files). */
+function dataPanel(tree) {
+  const users = dataUsers(tree);
   const kb = bytes => bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB`;
   const card = f => {
     const used = users[f.path] || [];
-    return el("div", { class: "card data-file", id: `data-${f.name}` },
+    return el("div", { class: "option data-file", id: `data-${f.name}` },
       el("div", { class: "row data-head" },
         el("div", {},
-          el("h3", { class: "card-title" }, f.name),
+          el("b", {}, f.name),
           el("p", { class: "hint" }, `${f.rows.toLocaleString("en")} rows · ${f.columns.length === 1 ? "one column" : `columns ${f.columns.join(", ")}`} · ${kb(f.bytes)}`)),
         el("div", { class: "row" },
           el("button", { onclick: () => addDataFile(f.name), title: `Upload a new ${f.name} in its place` }, "Replace…"),
@@ -1530,13 +1527,12 @@ function renderData(content) {
           el("b", {}, "At the times in a data file"), say(" for how parts arrive at a source."))),
       el("pre", { class: "data-preview" }, f.preview.join("\n") + (f.rows > f.preview.length - 1 ? "\n…" : "")));
   };
-  content.replaceChildren(actionsBar(), statusBox(),
-    el("div", { class: "row data-bar" },
-      el("p", { class: "hint" }, "CSV files the model reads: observed times, group sizes, arrival times. A file is saved with the project as soon as it's added, and every run keeps a copy of the files it read."),
-      el("button", { class: "primary", id: "data-add", onclick: () => addDataFile() }, "Add a CSV file…")),
+  return el("div", { class: "data-files" },
+    el("p", { class: "hint" }, "CSV files the model reads: observed times, group sizes, arrival times. A file is saved with the project as soon as it's added, and every run keeps a copy of the files it read."),
+    el("button", { class: "primary", id: "data-add", onclick: () => addDataFile() }, "Add a CSV file…"),
     state.data.length
       ? el("div", { class: "stack" }, ...state.data.map(card))
-      : el("div", { class: "card doc-empty", id: "data-empty" },
+      : el("div", { class: "data-empty", id: "data-empty" },
         el("p", {}, "No data files yet. Add one to use observed values as they are, instead of a fitted distribution, or to replay arrivals as they happened."),
         el("p", { class: "hint" }, "One value per row, in a column with a name in the first row. Separated by commas, semicolons or tabs; a decimal comma is fine with semicolons.")));
 }
@@ -3470,7 +3466,7 @@ async function startRun() {
   state.message = run.status === "failed" ? { kind: "error", text: "The run failed.", list: [run.error] } : null;
   loadRuns();
   if (run.status === "done") {
-    state.view = "report";   // a new run opens on its report, selected in Recent runs
+    state.view = "report";   // a new run opens on its report, selected in History
     if (!matchMedia("(max-width: 760px)").matches && state.side !== "runs") showSide("runs");
     showRun(run);
   } else renderEditor();

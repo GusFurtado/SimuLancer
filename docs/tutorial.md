@@ -22,8 +22,8 @@ A blank project is a simple line: parts arrive about once a minute (`exponential
 
 The Modeling page has three parts:
 
-- **the bar on the left:** *Components* (what you can add), *Definitions* (part types, resources, schedules, the experiment...) and *Runs*;
-- **the diagram** in the middle, with *Versions* under it;
+- **the bar on the left:** *Components* (what you can add), *Definitions* (part types, resources, schedules, data files, the experiment...), *Decisions* and *History* (the runs and the saved versions);
+- **the diagram** in the middle, with **Save version**, **Publish** and **▶ Run** above it;
 - **the panel** on the right, which edits whatever you click. Its fields are in sections that open and close; the ones the object uses start open. Its **×** closes it to give the drawing the whole width; the button next to the theme button, at the top right, brings it back (so does a double click on an object).
 
 ## 2. Add a packing station
@@ -53,7 +53,7 @@ Finally, click *packer* and set its **Process time** to *Exponential* with a mea
 
 Write what changed in the box next to **Save version** ("Packer after the machine") and click it. Each version is a git commit in the project's own repository, listed under *Versions*. You never need to know git.
 
-Click **▶ Run**. The run takes a second or two, then its report opens in place of the diagram, and *Recent runs*, in the bar on the left, shows the run selected. **Back to the model** (or Esc) closes it, and any run in *Recent runs* opens it again:
+Click **▶ Run**. The run takes a second or two, then its report opens in place of the diagram, and *History*, in the bar on the left, shows the run selected. **Back to the model** (or Esc) closes it, and any run in *History* opens it again:
 
 ![The report: headline results with confidence intervals](images/tutorial/report.webp){ .shot }
 

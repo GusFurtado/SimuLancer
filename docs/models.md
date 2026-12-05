@@ -82,7 +82,7 @@ Parameters can be named (`mean: 10 min`) or given in order.
   - `column` is a header name or a position (`2`); a file with one column doesn't need it. Blank cells are skipped. Up to a million values.
   - `unit` is the unit of the file's numbers (`s`, `min`, `h`, `d`); without it, the model's `units.time`.
   - `discrete(file: ...)` draws only the values in the file, each as often as it appears there. For a count (`group`), the values must be whole numbers: `group: "discrete(file: data/truck_loads.csv)"`.
-  - On the Modeling page, data files are on the **Data** tab, and every time distribution offers **From a data file**. A project keeps its data files in its `data/` folder; each is saved as a version as soon as it's added, and every run keeps a copy of the files it read, so its results can always be traced to the data.
+  - On the Modeling page, data files are under **Definitions › Data files**, and every time distribution offers **From a data file**. A project keeps its data files in its `data/` folder; each is saved as a version as soon as it's added, and every run keeps a copy of the files it read, so its results can always be traced to the data.
 
 Which to use: a fitted distribution smooths the data and can draw values a little outside what was observed, which suits most process times. `empirical` keeps the shape of the data when no distribution fits. `discrete` suits values that only come in steps, like a fixed set of recipes.
 

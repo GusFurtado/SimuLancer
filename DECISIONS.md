@@ -1080,8 +1080,8 @@ The warm-up was explicit and applied, but nothing helped choose it. Every run no
 The user's concern: the pages could fill up as features are added one by one, the way commercial tools' interfaces did. The layout taken from code editors has kept things in order so far because each region has one job. So every feature has to fit a region by what it is, and a new region is a decision of its own.
 
 - **The regions:**
-  - **Activity bar and left panel** (Modeling): lists of what the model has: *Components*, *Definitions*, *Decisions*, *Recent runs*.
-  - **The tabs in the middle** (Modeling): the model itself: *Model* (the diagram) and *Data*. A run's report opens in the middle from *Recent runs* (#168).
+  - **Activity bar and left panel** (Modeling): lists of what the model has: *Components*, *Definitions* (data files among them), *Decisions*, *History* (runs and saved versions).
+  - **The middle** (Modeling): the diagram, with Save, Publish and Run above it; a run's report, opened from *History*, takes its place until it's closed (#168). No tabs since #170.
   - **The Documentation page** (2026-12-04, #169): a project's README, a third door beside Modeling and Simulation. It's a page and not a tab because it isn't modeling, and the people who decide, who never open Modeling, should read it. Opens on the published version; engineers edit the working copy, and saving makes a version of its own. The **?** link in the top bars is now called *Help*, so it isn't mistaken for it.
   - **The panel on the right** (Modeling): the properties of what's selected: an object, a connection, a definition or a decision.
   - **The diagram's own buttons:** actions on what's drawn (Delete, Undo, Redo).
@@ -1101,6 +1101,7 @@ The user's concern: the pages could fill up as features are added one by one, th
   - **Documentation (#169):** a third door on the projects page, beside Modeling and Simulation, because the people who decide should read the model's assumptions too. It shows the published version's documentation, and engineers edit it there, saving a version of its own.
   - **Data (#171):** named distributions as a Definition, not a new icon, since the model names them. Data files stay listed there, because arrival times and group sizes read them too. Inline distributions stay. This changes the model format and gets its own design first.
   - **Model (#170):** once the others have left, the tabs go. Versions moves to the bar on the left with the runs, as *History*.
+  - **Done (2026-12-05, #170):** the tabs are gone. *Recent runs* became *History*, with the saved versions under the runs (the card below the diagram is gone). The Data tab's list of files moved to Definitions as *Data files*, edited in the panel on the right, ahead of #171: data files are something the model names, and they feed arrival times and group sizes as well as distributions. #171 is now only about named distributions.
 - **A new region is decided on purpose:** a new icon in the activity bar, a new tab or a new page gets its own section here saying why no existing region fits. The activity bar stays at five icons at most.
 - **Every feature issue says where it goes** in the UI before it's implemented, and the pull request shows a screenshot of it.
 
