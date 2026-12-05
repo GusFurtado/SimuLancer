@@ -151,6 +151,7 @@ const SECTIONS: &[&str] = &[
     "entities",
     "attributes",
     "variables",
+    "distributions",
     "sources",
     "servers",
     "conveyors",

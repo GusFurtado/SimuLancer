@@ -13,7 +13,7 @@ const state = {
   changes: {},       // unsaved changes: path -> value
   errors: [],        // from POST /check
   selected: null,    // { section, name } of an object or connection, or { definition }
-  tab: "model",      // "model" | "data", or "results": a run's report, opened from Recent runs
+  tab: "model",      // "model", or "results": a run's report, opened from History
   draft: null,       // project.yaml's { decisions, results } with unsaved edits
   exposed: null,     // the draft as checked: { decisions, results, decision_problems }
   offer: null,       // the "offer as an option" form: { decision, newLabel, optionLabel, currentLabel }
@@ -199,7 +199,7 @@ async function openProject(id, keepMessage = false) {
     errors: (data.errors || []).map(e => ({ change: null, message: `${e.file}${e.line ? ":" + e.line : ""}: ${e.message}` })),
     // Opening the page shows the experiment; saving or publishing keeps what was open.
     selected: keepMessage ? state.selected : { ...EXPERIMENT },
-    tab: keepMessage && state.tab === "data" ? state.tab : "model",
+    tab: "model",
     message: keepMessage ? state.message : null,
     saveMessage: "",
     draft: savedDraft(data),
@@ -300,10 +300,6 @@ function render() {
       results ? el("button", { id: "close-run", class: "close-run", onclick: closeRun, title: "Close the report and go back to the model (Esc)" },
         svg("svg", { class: "icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M6 6l12 12M18 6 6 18" })), "Back to the model") : null,
     ),
-    el("div", { class: "tabs" },
-      el("button", { class: state.tab === "model" ? "current" : null, onclick: () => { state.tab = "model"; render(); } }, "Model"),
-      el("button", { id: "tab-data", class: state.tab === "data" ? "current" : null, onclick: () => { state.tab = "data"; render(); } }, "Data"),
-      ),
     el("div", { id: "content" }));
   if (results) {
     renderProperties();
@@ -318,12 +314,11 @@ function renderEditor() {
   // Before the diagram: the panel may fall back to the experiment when the selection is gone.
   renderProperties();
   const content = document.getElementById("content");
-  if (!content || !["model", "data"].includes(state.tab)) return;
+  if (!content || state.tab !== "model") return;
   if (!state.baseTree) {
     content.replaceChildren(statusBox());
     return;
   }
-  if (state.tab === "data") return renderData(content);
   const tree = currentTree();
   const general = state.errors.filter(e => !e.change);
   content.replaceChildren(...[
@@ -336,8 +331,7 @@ function renderEditor() {
             ? (state.connect.from ? say(`Now click where parts go from ${state.connect.from}.`) : say("Click the object parts come from."))
             : state.panelClosed
               ? "Double-click an object, conveyor or queue to edit it (the properties panel is hidden), and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left."
-              : "Click an object, conveyor or queue to edit it, and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left.")),
-        versionsCard()),
+              : "Click an object, conveyor or queue to edit it, and drag objects to move them. Drag from the dot on an object's edge to connect it. What applies to the whole model is under Definitions, in the bar on the left."))),
   ].filter(Boolean));
 }
 
@@ -359,7 +353,7 @@ function renderProperties() {
     el("div", { class: "panel" }, panel(currentTree())));
 }
 
-/** Save, publish, run: the same on the Model and Data tabs. */
+/** Save, publish, run, above the diagram. */
 function actionsBar() {
   const modelChanges = Object.keys(state.changes).length;
   const changed = unsaved();
@@ -392,15 +386,15 @@ function actionsBar() {
     el("span", { class: "hint", id: "pending", style: "margin: 0" }, describe()));
 }
 
-function versionsCard() {
-  const history = state.detail.history || [];
-  return el("div", { class: "card versions" },
-    el("h3", { style: "margin: 0 0 8px; font-size: 15px" }, "Versions"),
-    el("p", { class: "hint", style: "margin: 0 0 8px" },
-      "Saving keeps a version of the model; publishing makes the last saved version available on the Simulation page."),
-    history.slice(0, 12).map(c => el("div", { class: "item" },
+/** The saved versions, in History (the bar on the left), newest first. */
+function versionsList() {
+  const history = state.detail?.history || [];
+  return [
+    ...history.slice(0, 12).map(c => el("div", { class: "item" },
       c.message, " ", c.published ? el("span", { class: "pill" }, `published ${c.published}`) : null,
-      el("span", { class: "sub" }, `${new Date(c.date).toLocaleString()} · ${c.short}`))));
+      el("span", { class: "sub" }, `${new Date(c.date).toLocaleString()} · ${c.short}`))),
+    el("p", { class: "hint" }, "Saving keeps a version of the model; publishing makes the last saved version available on the Simulation page."),
+  ];
 }
 
 function statusBox(general = []) {
@@ -711,7 +705,7 @@ function openPanelOnDoubleClick(e) {
   if (e.detail >= 2 && state.panelClosed) setPanel(true, false);
 }
 
-// --- side panels: components, definitions, decisions and recent runs --------------------------
+// --- side panels: components, definitions, decisions and history ------------------------------
 
 /** The open panel ("components", "definitions", "decisions", "runs" or null), remembered in this browser. At first,
  *  Components on a wide screen; none on a phone, where the panel covers the diagram. */
@@ -750,6 +744,7 @@ function renderSide() {
     b.setAttribute("aria-expanded", String(b.dataset.side === state.side));
   }
   document.getElementById("side-runs").hidden = state.side !== "runs";
+  document.getElementById("versions").replaceChildren(...versionsList());
   const panel = document.getElementById("side-components");
   panel.hidden = state.side !== "components";
   panel.replaceChildren(...componentsPanel());
@@ -777,6 +772,8 @@ const DEFINITIONS = [
   ["lines", () => "Paced lines", tree => Object.keys(tree.lines || {}), linesPanel],
   ["schedules", () => "Schedules", tree => Object.keys(tree.schedules || {}), schedulesPanel],
   ["measures", () => "Measures", tree => measuresOf(tree), measuresPanel],
+  ["distributions", () => "Distributions", tree => distributionsOf(tree), distributionsPanel],
+  ["data", () => "Data files", () => state.data.map(f => f.name), dataPanel],
   ["experiment", () => "Experiment", tree => [experimentSummary(tree)], experimentPanel],
 ];
 
@@ -1311,24 +1308,38 @@ function formatDistribution(kind, values) {
 /** A time distribution: pick the kind, fill in its parameters. Anything the
  *  picker can't show stays a plain text field. */
 function distField(label, path) {
-  const value = getAt(currentTree(), path);
-  const parsed = parseDistribution(value);
+  const tree = currentTree();
+  const value = getAt(tree, path);
+  // The model's named distributions (#171), offered everywhere but in their own definitions.
+  const names = path.startsWith("distributions.") ? [] : distributionsOf(tree);
+  const parsed = names.length && isDistributionName(value) ? { kind: "named", values: [value.trim()] } : parseDistribution(value);
   if (!parsed) return field(label, path);
   const error = errorFor(path);
   const id = `f-${path.replace(/\W/g, "-")}`;
-  const d = DISTRIBUTIONS[parsed.kind];
+  const d = parsed.kind === "named" ? { params: [], byName: true } : DISTRIBUTIONS[parsed.kind];
+  const options = [...Object.entries(DISTRIBUTIONS).map(([k, x]) => [k, x.label]), ...(names.length ? [["named", "One of the model's distributions"]] : [])];
   const kind = el("select", {
     id: `${id}-kind`, "aria-label": `${label}: distribution`,
     onchange: e => {
+      if (e.target.value === "named") return setChange(path, names[0]);
+      if (parsed.kind === "named") {
+        // Start from the named distribution's own definition when it has this kind.
+        const own = parseDistribution(tree.distributions?.[parsed.values[0]]);
+        if (own && own.kind === e.target.value) return setChange(path, tree.distributions[parsed.values[0]]);
+      }
       if (e.target.value === "file") return setChange(path, formatFileDistribution(newFileArgs("empirical")));
       const next = DISTRIBUTIONS[e.target.value];
       // Keep what carries over (by position), fill the rest with examples.
-      const carry = !next.list && !d.list;
+      const carry = !next.list && !d.list && parsed.kind !== "named";
       const values = next.params.map(([, , example], i) => carry && parsed.values[i] && !(next.params[i][0] === "shape") ? parsed.values[i] : example);
       setChange(path, formatDistribution(e.target.value, values));
     },
-  }, Object.entries(DISTRIBUTIONS).map(([k, x]) => el("option", { value: k, selected: k === parsed.kind }, x.label)));
-  const inputs = d.file ? [dataFileControls(id, parsed.file, args => setChange(path, formatFileDistribution(args)), true)] : d.params.map(([name, text], i) => el("label", { class: "param" }, text,
+  }, options.map(([k, text]) => el("option", { value: k, selected: k === parsed.kind }, text)));
+  const namedPicker = () => el("label", { class: "param" }, "Distribution",
+    el("select", { id: `${id}-name`, onchange: e => setChange(path, e.target.value) },
+      ...(names.includes(parsed.values[0]) ? [] : [el("option", { value: parsed.values[0], selected: true }, `${parsed.values[0]} (not defined)`)]),
+      ...names.map(n => el("option", { value: n, selected: n === parsed.values[0] || null }, `${n}: ${tree.distributions[n]}`))));
+  const inputs = parsed.kind === "named" ? [namedPicker()] : d.file ? [dataFileControls(id, parsed.file, args => setChange(path, formatFileDistribution(args)), true)] : d.params.map(([name, text], i) => el("label", { class: "param" }, text,
     el("input", {
       id: `${id}-${name}`, value: parsed.values[i],
       onchange: e => {
@@ -1343,7 +1354,7 @@ function distField(label, path) {
     kind,
     el("div", { class: "params" }, ...inputs),
     el("div", { class: "hint", style: "margin: 2px 0 0" }, el("code", { id }, value)),
-    d.file ? null : el("button", { class: "expose", id: `${id}-fit`, onclick: () => pickDataFile(label, path), title: "Pick a CSV file with observed durations: SimuLancer suggests the distributions that fit them" }, "Fit from data…"),
+    d.file || d.byName ? null : el("button", { class: "expose", id: `${id}-fit`, onclick: () => pickDataFile(label, path), title: "Pick a CSV file with observed durations: SimuLancer suggests the distributions that fit them" }, "Fit from data…"),
     error ? el("div", { class: "message" }, error.message) : null);
 }
 
@@ -1485,7 +1496,7 @@ function dataFileControls(id, args, onchange, withDraw = false) {
     select("column", "Column", columnOptions, args.column),
     select("unit", "The values are in", FIT_UNITS.map(([u, words]) => [u, words]), args.unit),
     withDraw ? select("draw", "Draw", [["empirical", "Between values"], ["discrete", "Only these values"]], args.draw) : null,
-    files.length ? null : el("p", { class: "hint" }, "Add the file on the Data tab first."));
+    files.length ? null : el("p", { class: "hint" }, "Add the file under Definitions, in Data files, first."));
 }
 
 /** Where the model reads each data file: path -> ["desk: process time", ...]. */
@@ -1508,15 +1519,16 @@ function dataUsers(tree) {
   return users;
 }
 
-function renderData(content) {
-  const users = dataUsers(currentTree());
+/** The project's data files, in the properties panel (Definitions › Data files). */
+function dataPanel(tree) {
+  const users = dataUsers(tree);
   const kb = bytes => bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB`;
   const card = f => {
     const used = users[f.path] || [];
-    return el("div", { class: "card data-file", id: `data-${f.name}` },
+    return el("div", { class: "option data-file", id: `data-${f.name}` },
       el("div", { class: "row data-head" },
         el("div", {},
-          el("h3", { class: "card-title" }, f.name),
+          el("b", {}, f.name),
           el("p", { class: "hint" }, `${f.rows.toLocaleString("en")} rows · ${f.columns.length === 1 ? "one column" : `columns ${f.columns.join(", ")}`} · ${kb(f.bytes)}`)),
         el("div", { class: "row" },
           el("button", { onclick: () => addDataFile(f.name), title: `Upload a new ${f.name} in its place` }, "Replace…"),
@@ -1530,13 +1542,12 @@ function renderData(content) {
           el("b", {}, "At the times in a data file"), say(" for how parts arrive at a source."))),
       el("pre", { class: "data-preview" }, f.preview.join("\n") + (f.rows > f.preview.length - 1 ? "\n…" : "")));
   };
-  content.replaceChildren(actionsBar(), statusBox(),
-    el("div", { class: "row data-bar" },
-      el("p", { class: "hint" }, "CSV files the model reads: observed times, group sizes, arrival times. A file is saved with the project as soon as it's added, and every run keeps a copy of the files it read."),
-      el("button", { class: "primary", id: "data-add", onclick: () => addDataFile() }, "Add a CSV file…")),
+  return el("div", { class: "data-files" },
+    el("p", { class: "hint" }, "CSV files the model reads: observed times, group sizes, arrival times. A file is saved with the project as soon as it's added, and every run keeps a copy of the files it read."),
+    el("button", { class: "primary", id: "data-add", onclick: () => addDataFile() }, "Add a CSV file…"),
     state.data.length
       ? el("div", { class: "stack" }, ...state.data.map(card))
-      : el("div", { class: "card doc-empty", id: "data-empty" },
+      : el("div", { class: "data-empty", id: "data-empty" },
         el("p", {}, "No data files yet. Add one to use observed values as they are, instead of a fitted distribution, or to replay arrivals as they happened."),
         el("p", { class: "hint" }, "One value per row, in a column with a name in the first row. Separated by commas, semicolons or tabs; a decimal comma is fine with semicolons.")));
 }
@@ -2452,6 +2463,76 @@ function attributesPanel(tree) {
 const variablesOf = tree => Object.keys(tree.variables || {});
 
 /** Numbers the whole model shares (`variables:`): counters and flags. */
+// --- named distributions (#171) ------------------------------------------------------------
+
+/** Fields whose value is a time distribution: a named one can stand in for it. */
+const DISTRIBUTION_KEYS = ["process_time", "interarrival", "uptime", "downtime", "changeover", "lead_time", "load_time", "unload_time", "patience"];
+const distributionsOf = tree => Object.keys(tree.distributions || {});
+/** A name as the model writes names; a distribution written out has parentheses or a number. */
+const isDistributionName = text => typeof text === "string" && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(text.trim());
+
+/** Where each named distribution is used: name -> paths ("servers.lathe.process_time"). */
+function distributionUsers(tree) {
+  const names = new Set(distributionsOf(tree));
+  const users = {};
+  (function walk(value, path, under) {
+    if (typeof value === "string") {
+      if (under && names.has(value.trim())) (users[value.trim()] ||= []).push(path);
+    } else if (value && typeof value === "object") {
+      for (const [k, v] of Object.entries(value)) {
+        if (!path && k === "distributions") continue;
+        walk(v, path ? `${path}.${k}` : k, under || DISTRIBUTION_KEYS.includes(k));
+      }
+    }
+  })(tree, "", false);
+  return users;
+}
+
+/** "servers.lathe.failures.0.uptime" -> "lathe: failures: uptime". */
+const whereUsed = path => path.split(".").slice(1).filter(s => !/^\d+$/.test(s)).join(": ").replaceAll("_", " ");
+
+function distributionsPanel(tree) {
+  const users = distributionUsers(tree);
+  return el("div", { class: "group", id: "distributions" },
+    el("div", { class: "group-title" }, "Distributions"),
+    el("p", { class: "hint", style: "margin: 0 0 8px" }, "Time distributions with a name, defined once and used by several objects: change one here and every object that uses it changes. Each object still draws its own random numbers. In a time field, pick “One of the model's distributions”."),
+    ...distributionsOf(tree).map(name => {
+      const used = users[name] || [];
+      return el("div", { class: "resource", "data-distribution": name },
+        el("div", { class: "row", style: "align-items: center" },
+          el("input", { value: name, "aria-label": `distribution ${name}`, "data-distribution-name": name, onchange: e => renameDistribution(name, e.target.value.trim()) }),
+          el("button", { style: "flex: 0", disabled: used.length ? true : null, onclick: () => deleteDistribution(name),
+            title: used.length ? "Objects use it: change them first" : `Remove ${name}` }, "Remove")),
+        distField("Distribution", `distributions.${name}`),
+        el("p", { class: "hint", style: "margin: 2px 0 0" }, used.length ? `Used by ${used.map(whereUsed).join(", ")}.` : "Not used yet."));
+    }),
+    el("button", { id: "add-distribution", onclick: () => setChange(`distributions.${freeDistributionName(tree)}`, "exponential(1 min)") }, "+ Distribution"));
+}
+
+function freeDistributionName(tree) {
+  for (let i = 1; ; i++) if (!distributionsOf(tree).includes(`distribution_${i}`)) return `distribution_${i}`;
+}
+
+/** Renames a named distribution, and every field that uses it. */
+function renameDistribution(oldName, newName) {
+  const tree = currentTree();
+  if (newName === oldName) return;
+  if (!isDistributionName(newName) || distributionsOf(tree).includes(newName)) {
+    state.message = { kind: "error", text: `“${newName}” can't be used: a distribution's name uses letters, digits, _ and -, starts with a letter or _, and must be unique.` };
+    return renderEditor();
+  }
+  const used = distributionUsers(tree)[oldName] || [];
+  batch(() => {
+    setChange("distributions", Object.fromEntries(Object.entries(tree.distributions).map(([k, v]) => [k === oldName ? newName : k, v])));
+    for (const path of used) setChange(path, newName);
+    renameInDraft(`distributions.${oldName}`, `distributions.${newName}`);
+  });
+}
+
+function deleteDistribution(name) {
+  setChange(distributionsOf(currentTree()).length > 1 ? `distributions.${name}` : "distributions", null);
+}
+
 function variablesPanel(tree) {
   const names = variablesOf(tree);
   return el("div", { class: "group", id: "variables" },
@@ -3470,7 +3551,7 @@ async function startRun() {
   state.message = run.status === "failed" ? { kind: "error", text: "The run failed.", list: [run.error] } : null;
   loadRuns();
   if (run.status === "done") {
-    state.view = "report";   // a new run opens on its report, selected in Recent runs
+    state.view = "report";   // a new run opens on its report, selected in History
     if (!matchMedia("(max-width: 760px)").matches && state.side !== "runs") showSide("runs");
     showRun(run);
   } else renderEditor();

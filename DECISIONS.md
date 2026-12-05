@@ -984,6 +984,20 @@ Also fixed while drawing them: conveyor labels go on the longest segment, beside
 - **Brand color, kept to a few places:** a `--brand` token (`#C62828`) colors "Lancer" in the wordmark and a thin line along the top of the Modeling and Simulation bars. Controls stay blue and the state colors are unchanged, since red already means errors and orange a blocked server. Superseded by the class themes (2026-11-25): the accent now follows the theme, while `--brand` keeps the wordmark crimson.
 - **Wordmark:** "SimuLancer" in Montserrat Bold (with the font's kerning), outlined to SVG so the pages load no font: "Simu" in the text color, "Lancer" in the brand color.
 
+## Named distributions (2026-12-05, issue #171)
+
+- **The user's idea:** a distribution built once (from parameters or from data) and picked by the objects that use it, instead of written out in each. Changing it once changes every object; a decision option that swaps it swaps it everywhere.
+- **Format:** `distributions: { name: distribution }`, and a field uses it by its bare name (`process_time: machining`). It's the user's pick over `{ use: name }`, in the style of `schedule: two_shifts`. It can't be mistaken for a distribution written out, which always has parentheses or a number. Optional, so the format stays `simulancer/0.1`.
+- **Times only, for now** (the user's pick): every field read as a time distribution (process times one or per type, interarrival, failures, changeovers, patience, lead times, loading and unloading) takes a name. Group sizes and formulas don't; they can come later if needed.
+- **Resolved in the loader:** the definitions are read first, each reporting its own mistakes once at its line. A name in a field resolves in the single place where every time distribution is read (`distribution_at`). An unknown name is an error at the field listing the model's distributions, or, in a model without any, saying how to write one or define it. The engine never sees names.
+- **Random numbers stay per object:** each use draws from its object's stream, so sharing a definition doesn't share draws, and the common random numbers of comparisons are unaffected.
+- **Scenarios:** `distributions` joins the sections a change may create, so a scenario (or a decision option) can add one or swap one.
+- **Modeling page:**
+  - **Definitions › Distributions** lists them. Each has its name, the usual distribution control (with *From a data file* and *Fit from data…*), who uses it, and **Remove**, disabled while it's used. **+ Distribution** adds one.
+  - Renaming one renames its uses.
+  - Every time field offers **One of the model's distributions** once the model has any, but a definition can't name another.
+- **Data files** moved to Definitions earlier (#170). They stay there, beside the distributions that read them.
+
 ## Finding the best values of several decisions (2026-12-03, issue #159, first part)
 
 - **The user's scope for a first version:** a local search on the Simulation page, for one key result with a direction. These stay in #159 for later: an objective with constraints (the least cost with throughput at least a target), a CLI command, a Python call, and starting from the V-graph's rules.
@@ -1080,8 +1094,8 @@ The warm-up was explicit and applied, but nothing helped choose it. Every run no
 The user's concern: the pages could fill up as features are added one by one, the way commercial tools' interfaces did. The layout taken from code editors has kept things in order so far because each region has one job. So every feature has to fit a region by what it is, and a new region is a decision of its own.
 
 - **The regions:**
-  - **Activity bar and left panel** (Modeling): lists of what the model has: *Components*, *Definitions*, *Decisions*, *Recent runs*.
-  - **The tabs in the middle** (Modeling): the model itself: *Model* (the diagram) and *Data*. A run's report opens in the middle from *Recent runs* (#168).
+  - **Activity bar and left panel** (Modeling): lists of what the model has: *Components*, *Definitions* (data files among them), *Decisions*, *History* (runs and saved versions).
+  - **The middle** (Modeling): the diagram, with Save, Publish and Run above it; a run's report, opened from *History*, takes its place until it's closed (#168). No tabs since #170.
   - **The Documentation page** (2026-12-04, #169): a project's README, a third door beside Modeling and Simulation. It's a page and not a tab because it isn't modeling, and the people who decide, who never open Modeling, should read it. Opens on the published version; engineers edit the working copy, and saving makes a version of its own. The **?** link in the top bars is now called *Help*, so it isn't mistaken for it.
   - **The panel on the right** (Modeling): the properties of what's selected: an object, a connection, a definition or a decision.
   - **The diagram's own buttons:** actions on what's drawn (Delete, Undo, Redo).
@@ -1099,8 +1113,9 @@ The user's concern: the pages could fill up as features are added one by one, th
 - **The rest of the plan (2026-12-04, the user's proposal, critiqued and adjusted):**
   - **Results (#168):** a run's report opens in the middle from *Recent runs*. It stays open until **Back to the model** (or Esc) closes it, or something is picked in Components, Definitions or Decisions. Hiding the side panel doesn't close it, as an editor's side bar never changes what's open, so a report can be read at full width. The user's first idea, the report closing when the runs panel closes, was dropped for that reason. **Run** opens *Recent runs* with the new run selected.
   - **Documentation (#169):** a third door on the projects page, beside Modeling and Simulation, because the people who decide should read the model's assumptions too. It shows the published version's documentation, and engineers edit it there, saving a version of its own.
-  - **Data (#171):** named distributions as a Definition, not a new icon, since the model names them. Data files stay listed there, because arrival times and group sizes read them too. Inline distributions stay. This changes the model format and gets its own design first.
+  - **Data (#171, done 2026-12-05):** named distributions as a Definition, not a new icon, since the model names them. Data files stay listed there, because arrival times and group sizes read them too. Inline distributions stay. This changes the model format and gets its own design first.
   - **Model (#170):** once the others have left, the tabs go. Versions moves to the bar on the left with the runs, as *History*.
+  - **Done (2026-12-05, #170):** the tabs are gone. *Recent runs* became *History*, with the saved versions under the runs (the card below the diagram is gone). The Data tab's list of files moved to Definitions as *Data files*, edited in the panel on the right, ahead of #171: data files are something the model names, and they feed arrival times and group sizes as well as distributions. #171 is now only about named distributions.
 - **A new region is decided on purpose:** a new icon in the activity bar, a new tab or a new page gets its own section here saying why no existing region fits. The activity bar stays at five icons at most.
 - **Every feature issue says where it goes** in the UI before it's implemented, and the pull request shows a screenshot of it.
 

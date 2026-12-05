@@ -1,6 +1,6 @@
 # Results
 
-`simulancer run` writes its results to `results/<model name>/` (`--output-dir` to change it). A run on the web app keeps the same files, which you can download from its report on the Modeling page (pick the run under *Recent runs*).
+`simulancer run` writes its results to `results/<model name>/` (`--output-dir` to change it). A run on the web app keeps the same files, which you can download from its report on the Modeling page (pick the run under *History*).
 
 | File | What it holds |
 |---|---|

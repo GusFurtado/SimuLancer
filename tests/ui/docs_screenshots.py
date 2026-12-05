@@ -57,9 +57,6 @@ def shot(name):
     time.sleep(0.4)
     b.screenshot(f"{out}/{name}.png")
 
-def tab(name):
-    b.js(f"[...document.querySelectorAll('.tabs button')].find(x => x.textContent === {name!r}).click()")
-
 # 1. A blank project.
 b.go(url + "/")
 b.wait("return document.querySelector('.creating h2') !== null")
@@ -130,7 +127,7 @@ time.sleep(5)
 shot("animation")
 
 # 4. The packer's capacity as a decision; publish.
-tab("Model")
+b.js("document.getElementById('close-run')?.click()")
 b.wait("return document.querySelector('.diagram svg') !== null")
 click_obj("packer")
 b.wait("return document.querySelector('.panel h3')?.textContent === 'packer'")
