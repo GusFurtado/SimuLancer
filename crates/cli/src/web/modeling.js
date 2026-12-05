@@ -13,7 +13,7 @@ const state = {
   changes: {},       // unsaved changes: path -> value
   errors: [],        // from POST /check
   selected: null,    // { section, name } of an object or connection, or { definition }
-  tab: "model",      // "model" | "data" | "documentation" | "results"
+  tab: "model",      // "model" | "data" | "documentation", or "results": a run's report, opened from Recent runs
   draft: null,       // project.yaml's { decisions, results } with unsaved edits
   exposed: null,     // the draft as checked: { decisions, results, decision_problems }
   offer: null,       // the "offer as an option" form: { decision, newLabel, optionLabel, currentLabel }
@@ -123,6 +123,7 @@ document.addEventListener("keydown", e => {
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && state.connect) { state.connect = null; renderEditor(); }
+  else if (e.key === "Escape" && state.tab === "results" && !document.querySelector(".theme-pop")) closeRun();
 });
 
 function resetChange(path) {
@@ -147,7 +148,7 @@ async function loadRuns() {
   }
   list.replaceChildren(...state.runs.slice(0, 15).map(r => el("div", { class: "run-item" },
     el("button", {
-      class: state.run && state.run.id === r.id ? "current" : null,
+      class: state.tab === "results" && state.run && state.run.id === r.id ? "current" : null,
       onclick: () => showRun(r),
     },
     r.label, " ",
@@ -299,12 +300,16 @@ function render() {
       el("div", { class: "titles" },
         el("h2", {}, results ? state.run.label : d?.name || state.project),
         el("p", {}, results ? `Run of ${runDate(state.run)}` : d?.description || "")),
+      // A run's report stays open until it's closed (or the model is picked): hiding the side
+      // panel doesn't close it, so a report can be read at full width.
+      results ? el("button", { id: "close-run", class: "close-run", onclick: closeRun, title: "Close the report and go back to the model (Esc)" },
+        svg("svg", { class: "icon", viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M6 6l12 12M18 6 6 18" })), "Back to the model") : null,
     ),
     el("div", { class: "tabs" },
       el("button", { class: state.tab === "model" ? "current" : null, onclick: () => { state.tab = "model"; render(); } }, "Model"),
       el("button", { id: "tab-data", class: state.tab === "data" ? "current" : null, onclick: () => { state.tab = "data"; render(); } }, "Data"),
       el("button", { id: "tab-documentation", class: state.tab === "documentation" ? "current" : null, onclick: () => { state.tab = "documentation"; render(); } }, "Documentation"),
-      state.run ? el("button", { class: state.tab === "results" ? "current" : null, onclick: () => { state.tab = "results"; render(); } }, "Results") : null),
+      ),
     el("div", { id: "content" }));
   if (results) {
     renderProperties();
@@ -3565,15 +3570,25 @@ async function startRun() {
   state.message = run.status === "failed" ? { kind: "error", text: "The run failed.", list: [run.error] } : null;
   loadRuns();
   if (run.status === "done") {
-    state.view = "report";   // a new run opens on its report
+    state.view = "report";   // a new run opens on its report, selected in Recent runs
+    if (!matchMedia("(max-width: 760px)").matches && state.side !== "runs") showSide("runs");
     showRun(run);
   } else renderEditor();
 }
 
+/** Opens a run's report in the middle, where the diagram is. */
 function showRun(run) {
   stopAnimation();
   state.run = run;
   state.tab = "results";
+  render();
+  loadRuns();
+}
+
+/** Back to the model from a run's report. */
+function closeRun() {
+  stopAnimation();
+  state.tab = "model";
   render();
   loadRuns();
 }

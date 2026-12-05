@@ -1038,7 +1038,7 @@ The theme settings planned above, shared with the other apps that take their ico
 - **What a theme changes:** the accent (buttons, tabs, selection, links) and the line along the top of the bars; in dark mode, the page and panels also take a tint of the class's shadow. The icon and "Lancer" in the wordmark stay crimson whatever the theme (`--brand`; `#EE7B72` in dark mode, where `#C62828` sinks). State colors, part types and the report's charts don't follow the theme.
 - **Colors** are generated from the class palettes, not picked by hand: in light mode the class color, darkened if needed until it reads as text on the page (at least 4.8:1); in dark mode its highlight, lightened until it reaches 7:1. The class blocks in `common.css` are marked as generated.
 - **Red controls:** with Crimson Dragoon as the default, primary buttons are now red, close to the error color, which the earlier rule (controls stay blue) avoided. Accepted for the app's own class; another theme is a click away.
-- **The report** is a file of its own and has no class themes: inside the Results tab it follows the page's mode (light or dark), and opened on its own it follows the system, as before.
+- **The report** is a file of its own and has no class themes: inside the Modeling page it follows the page's mode (light or dark), and opened on its own it follows the system, as before.
 - **Mechanics:** `web/theme.js` (served at `/theme.js`, loaded in each page's head so the theme applies before the first paint) sets `data-theme` (the class) and `data-mode` (light or dark) on `<html>`.
 
 ## Runs and comparisons survive restarts (2026-11-24)
@@ -1081,7 +1081,7 @@ The user's concern: the pages could fill up as features are added one by one, th
 
 - **The regions:**
   - **Activity bar and left panel** (Modeling): lists of what the model has: *Components*, *Definitions*, *Decisions*, *Recent runs*.
-  - **The tabs in the middle** (Modeling): the model itself: *Model* (the diagram), *Data*, *Documentation*, and a run's *Results*.
+  - **The tabs in the middle** (Modeling): the model itself: *Model* (the diagram), *Data*, *Documentation*. A run's report opens in the middle from *Recent runs* (#168).
   - **The panel on the right** (Modeling): the properties of what's selected: an object, a connection, a definition or a decision.
   - **The diagram's own buttons:** actions on what's drawn (Delete, Undo, Redo).
   - **The report:** every result.
@@ -1095,6 +1095,11 @@ The user's concern: the pages could fill up as features are added one by one, th
 - **YAML first is fine:** a feature can exist only in the model file until the UI needs it (`expect:` is edited in YAML only). Saving from the Modeling page must keep what it can't edit.
 - **Documentation is a link away:** a **?** at the right end of the top bar of every page (and of the projects page) opens the documentation site in a new tab. The binary doesn't carry a copy of the site, so on an intranet without internet the link doesn't open; bundling the built site into the binary is the way out if that becomes a need.
 - **One menu, on the left (2026-12-02):** the activity bar and the tabs were two parallel menus, and it wasn't clear what set one apart from the other. The user's direction: bring what the tabs hold into the bar on the left, so the middle is the diagram (and a run's results). *Decisions* went first, since it's a list of things each edited like an object: an icon in the activity bar lists the decisions and *Results shown*, and each opens its editor in the panel on the right. The tab's "Preview of the Simulation page" was dropped: it only repeated what the editor showed. Problems that stop publishing are listed at the top of the list, and a red dot on the icon shows them while another panel is open. *Data*, *Documentation* and *Results* are still tabs, to be moved one at a time.
+- **The rest of the plan (2026-12-04, the user's proposal, critiqued and adjusted):**
+  - **Results (#168):** a run's report opens in the middle from *Recent runs*. It stays open until **Back to the model** (or Esc) closes it, or something is picked in Components, Definitions or Decisions. Hiding the side panel doesn't close it, as an editor's side bar never changes what's open, so a report can be read at full width. The user's first idea, the report closing when the runs panel closes, was dropped for that reason. **Run** opens *Recent runs* with the new run selected.
+  - **Documentation (#169):** a third door on the projects page, beside Modeling and Simulation, because the people who decide should read the model's assumptions too. It shows the published version's documentation, and engineers edit it there, saving a version of its own.
+  - **Data (#171):** named distributions as a Definition, not a new icon, since the model names them. Data files stay listed there, because arrival times and group sizes read them too. Inline distributions stay. This changes the model format and gets its own design first.
+  - **Model (#170):** once the others have left, the tabs go. Versions moves to the bar on the left with the runs, as *History*.
 - **A new region is decided on purpose:** a new icon in the activity bar, a new tab or a new page gets its own section here saying why no existing region fits. The activity bar stays at five icons at most.
 - **Every feature issue says where it goes** in the UI before it's implemented, and the pull request shows a screenshot of it.
 

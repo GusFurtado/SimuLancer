@@ -545,3 +545,6 @@
   .finding-decisions { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 4px 0 10px; }
   .finding-decisions label.check { margin: 0; }
   ol.search-path { margin: 6px 0 8px; padding-left: 20px; font-size: 13px; }
+  /* /modeling: a run's report, opened from Recent runs (#168). */
+  .close-run { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .close-run svg.icon { width: 14px; height: 14px; margin: 0; }
