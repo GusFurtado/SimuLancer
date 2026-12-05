@@ -1492,3 +1492,98 @@ fn group_sizes_and_arrival_times_from_data_files() {
     let errors = with_files(&not_whole).unwrap_err();
     assert!(errors[0].contains("whole numbers"), "{errors:?}");
 }
+
+#[test]
+fn named_distributions_are_used_by_name() {
+    let named = replace(
+        MINIMAL,
+        "entities:",
+        "distributions:\n  machine_times: \"triangular(40 s, 50 s, 70 s)\"\n  gaps: \"exponential(1 min)\"\nentities:",
+    );
+    let named = replace(
+        &named,
+        "process_time: \"50 s\"",
+        "process_time: machine_times",
+    );
+    let named = replace(
+        &named,
+        "interarrival: \"exponential(1 min)\"",
+        "interarrival: gaps",
+    );
+    let model = load_str(&named).unwrap();
+    match &model.spec.servers[0].process_time.get(0) {
+        Distribution::Triangular { min, mode, max } => {
+            assert_eq!((*min, *mode, *max), (40.0, 50.0, 70.0))
+        }
+        other => panic!("{other:?}"),
+    }
+    // Per part type, a name beside a distribution written out.
+    let by_type = replace(
+        &named,
+        "process_time: machine_times",
+        "process_time: { part: machine_times }",
+    );
+    assert!(load_str(&by_type).is_ok());
+    // Failures use them too.
+    let failing = replace(
+        &named,
+        "process_time: machine_times",
+        "process_time: machine_times\n    failures: [{ name: jam, uptime: gaps, downtime: \"5 min\" }]",
+    );
+    assert!(load_str(&failing).is_ok());
+}
+
+#[test]
+fn named_distributions_are_checked() {
+    let named = replace(
+        MINIMAL,
+        "entities:",
+        "distributions:\n  machine_times: \"triangular(40 s, 50 s, 70 s)\"\nentities:",
+    );
+    // An unknown name lists the model's distributions, at the field.
+    assert_one_error(
+        &replace(
+            &named,
+            "process_time: \"50 s\"",
+            "process_time: machin_times",
+        ),
+        "process_time: machin_times",
+        "no distribution `machin_times` (the model has: machine_times)",
+    );
+    // Without any, it says how to write one.
+    assert_one_error(
+        &replace(
+            MINIMAL,
+            "process_time: \"50 s\"",
+            "process_time: machine_times",
+        ),
+        "process_time: machine_times",
+        "define `machine_times` under `distributions:`",
+    );
+    // A mistake in a definition is reported once, at the definition, not at each use.
+    let broken = replace(
+        &named,
+        "triangular(40 s, 50 s, 70 s)",
+        "triangular(70 s, 50 s, 40 s)",
+    );
+    let broken = replace(
+        &broken,
+        "process_time: \"50 s\"",
+        "process_time: machine_times",
+    );
+    assert_one_error(
+        &broken,
+        "machine_times: \"triangular",
+        "distribution `machine_times`: ",
+    );
+    // Names follow the usual rule.
+    assert_one_error(
+        &replace(
+            &named,
+            "machine_times: \"triangular",
+            "machine times: \"triangular",
+        ),
+        "machine times:",
+        "is not a valid name",
+    );
+}

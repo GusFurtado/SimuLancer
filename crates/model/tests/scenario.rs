@@ -241,3 +241,43 @@ fn a_scenario_can_change_one_period_of_a_capacity() {
     );
     assert_eq!(lathe(&load(&s, &base).unwrap()), (3, vec![1, 3]));
 }
+
+#[test]
+fn a_scenario_can_name_a_distribution_and_swap_it_everywhere() {
+    // The change creates the section, and two machines use the name.
+    let s = scenario(
+        "same-times",
+        "conveyor-line.yaml",
+        "  distributions.machining: \"1 min\"\n  servers.lathe.process_time: machining\n  servers.mill.process_time: machining\n",
+    );
+    let model = load(&s, CONVEYOR_LINE).unwrap();
+    for server in &model.spec.servers {
+        assert_eq!(server.process_time.get(0).mean(), 60.0, "{}", server.name);
+    }
+    // In a model that names it, one change swaps it in every machine.
+    let base = CONVEYOR_LINE
+        .replacen(
+            "entities:",
+            "distributions:\n  machining: \"1 min\"\nentities:",
+            1,
+        )
+        .replacen(
+            "process_time: \"triangular(0.5 min, 0.8 min, 1.2 min)\"",
+            "process_time: machining",
+            1,
+        )
+        .replacen(
+            "process_time: \"triangular(0.6 min, 0.9 min, 1.1 min)\"",
+            "process_time: machining",
+            1,
+        );
+    let swapped = scenario(
+        "slower",
+        "conveyor-line.yaml",
+        "  distributions.machining: \"2 min\"\n",
+    );
+    let model = load(&swapped, &base).unwrap();
+    for server in &model.spec.servers {
+        assert_eq!(server.process_time.get(0).mean(), 120.0, "{}", server.name);
+    }
+}

@@ -31,6 +31,7 @@ pub(crate) fn build(raw: RawModel, data: &dyn DataFiles) -> Result<Model, Vec<Di
         defaults: DefaultUnits::default(),
         diagnostics: Vec::new(),
         data,
+        named: HashMap::new(),
     };
 
     if raw.format.value != FORMAT {
@@ -46,6 +47,18 @@ pub(crate) fn build(raw: RawModel, data: &dyn DataFiles) -> Result<Model, Vec<Di
     if let Some(units) = &raw.units {
         b.defaults.time = b.default_unit(&units.time, Dimension::Time);
         b.defaults.length = b.default_unit(&units.length, Dimension::Length);
+    }
+
+    // Named distributions, before anything uses them. Each is read where it's
+    // defined, so a mistake in one is reported once, at its own line.
+    for (name, value) in &raw.distributions.0 {
+        b.check_name(name);
+        let d = b.distribution_at(
+            value,
+            &value.value,
+            &format!("distribution `{}`: ", name.value),
+        );
+        b.named.insert(name.value.clone(), d);
     }
 
     // Names. Entity types have their own namespace; sources, servers,
@@ -1637,6 +1650,9 @@ struct Builder<'a> {
     diagnostics: Vec<Diagnostic>,
     /// Reads the data files the model names (`file:`).
     data: &'a dyn DataFiles,
+    /// The model's named distributions (`distributions:`); `None` for one
+    /// with an error, reported at its definition.
+    named: HashMap<String, Option<Distribution>>,
 }
 
 impl Builder<'_> {
@@ -2478,6 +2494,27 @@ impl Builder<'_> {
             Scalar::Number(n) => {
                 convert_number(*n, Dimension::Time, &self.defaults).and_then(constant)
             }
+            // A bare name: one of the model's distributions. A distribution written
+            // out always has parentheses or a number, so a name can't be one.
+            Scalar::Text(t) if is_name(t.trim()) => match self.named.get(t.trim()) {
+                Some(Some(d)) => Ok(d.clone()),
+                Some(None) => return None,
+                None => Err(if self.named.is_empty() {
+                    format!(
+                        "`{}` isn't a distribution: write one such as \"exponential(4 min)\", or define `{}` under `distributions:`",
+                        t.trim(),
+                        t.trim()
+                    )
+                } else {
+                    let mut names: Vec<&str> = self.named.keys().map(String::as_str).collect();
+                    names.sort_unstable();
+                    format!(
+                        "no distribution `{}` (the model has: {})",
+                        t.trim(),
+                        names.join(", ")
+                    )
+                }),
+            },
             Scalar::Text(t) => parse_time_distribution_with(t, &self.defaults, self.data),
         };
         result
@@ -3783,4 +3820,13 @@ fn only_variables(expr: &Expr) -> bool {
         Expr::Neg(x) | Expr::Not(x) => only_variables(x),
         Expr::Binary(_, a, b) => only_variables(a) && only_variables(b),
     }
+}
+
+/// A name as names are written: a letter or `_`, then letters, digits, `_` or `-`.
+fn is_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
